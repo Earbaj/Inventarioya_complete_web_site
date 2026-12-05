@@ -42,8 +42,38 @@ export interface UpdateProfileResponse {
 
 export interface AuthResponse {
   token: string;
+  accessToken?: string;
+  refreshToken?: string;
+  expiresIn?: string | number;
+  refreshExpiresIn?: string | number;
+  sessionId?: string;
   user: User;
   shop?: Shop;
+}
+
+export interface RefreshTokenResponse {
+  token: string;
+  accessToken?: string;
+  refreshToken?: string;
+  expiresIn?: string | number;
+  refreshExpiresIn?: string | number;
+  sessionId?: string;
+}
+
+export interface AuthSession {
+  id: string;
+  deviceName?: string;
+  platform?: string;
+  ipAddress?: string;
+  lastUsedAt?: string;
+  expiresAt?: string;
+  createdAt?: string;
+  isCurrent?: boolean;
+}
+
+export interface ActiveSessionsResponse {
+  totalActiveDevices: number;
+  sessions: AuthSession[];
 }
 
 export interface Shop {

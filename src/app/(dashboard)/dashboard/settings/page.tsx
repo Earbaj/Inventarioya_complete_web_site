@@ -31,6 +31,7 @@ import {
 import Link from "next/link";
 import { useTheme } from "@/context/ThemeContext";
 import { useLanguage } from "@/context/LanguageContext";
+import { ActiveSessionsSection } from "@/components/settings/ActiveSessionsSection";
 
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
@@ -791,6 +792,9 @@ export default function SettingsPage() {
             </button>
           </div>
         </div>
+
+        {/* Multi-Device Active Sessions Section */}
+        <ActiveSessionsSection />
 
         {/* Danger Zone: Account Deletion */}
         <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-500/30 p-5 sm:p-6 transition-colors">

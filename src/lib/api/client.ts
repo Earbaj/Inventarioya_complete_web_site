@@ -1,7 +1,23 @@
 import axios, { AxiosInstance, AxiosRequestConfig } from "axios";
 import { ApiEndpoints } from "./endpoints";
 import {
+  USER_KEY,
+  getStoredAccessToken,
+  getStoredRefreshToken,
+  getStoredSessionId,
+  saveAuthSession,
+  clearAuthStorage,
+  redirectToLoginWithExpiry,
+  isPublicAuthEndpoint,
+  getDeviceMetadata,
+  getAuthHeaderFromConfig,
+  setAuthHeaderOnConfig,
+} from "./authSession";
+import {
   AuthResponse,
+  RefreshTokenResponse,
+  ActiveSessionsResponse,
+  AuthSession,
   User,
   DashboardStats,
   SuperAdminStats,
@@ -38,9 +54,55 @@ import {
   ProcessReturnPayload,
 } from "@/types";
 
-// Token storage key
-const TOKEN_KEY = "inventarioya_auth_token";
-const USER_KEY = "inventarioya_user";
+// Single shared refresh promise lock so concurrent 401s trigger only ONE /api/auth/refresh call
+let refreshPromise: Promise<string> | null = null;
+
+async function performTokenRefresh(): Promise<string> {
+  const currentRefreshToken = getStoredRefreshToken();
+  if (!currentRefreshToken) {
+    throw new Error("NO_REFRESH_TOKEN");
+  }
+
+  const response = await axios.post<RefreshTokenResponse>(
+    ApiEndpoints.refresh,
+    { refreshToken: currentRefreshToken },
+    {
+      timeout: 20000,
+      headers: { "Content-Type": "application/json" },
+    }
+  );
+
+  const data = response.data;
+  const newAccessToken = data?.accessToken || data?.token;
+  if (!newAccessToken) {
+    throw new Error("INVALID_REFRESH_RESPONSE");
+  }
+
+  saveAuthSession({
+    token: data.token || newAccessToken,
+    accessToken: newAccessToken,
+    refreshToken: data.refreshToken,
+    sessionId: data.sessionId,
+  });
+
+  const entry: ApiLogEntry = {
+    id: "log_" + Date.now() + "_" + Math.random().toString(36).substr(2, 5),
+    timestamp: new Date().toLocaleTimeString(),
+    method: "POST",
+    url: ApiEndpoints.refresh,
+    status: response.status,
+    responseData: {
+      sessionId: data.sessionId,
+      expiresIn: data.expiresIn,
+      refreshExpiresIn: data.refreshExpiresIn,
+    },
+  };
+  apiLogs.unshift(entry);
+  if (apiLogs.length > 60) apiLogs.pop();
+  notifyLogListeners();
+
+  return newAccessToken;
+}
 
 export interface ApiLogEntry {
   id: string;
@@ -85,14 +147,14 @@ export const apiClient: AxiosInstance = axios.create({
   },
 });
 
-// Request Interceptor: Attach Bearer token & Log Request
+// Request Interceptor: Attach Bearer token (skip public auth routes) & Log Request
 apiClient.interceptors.request.use(
   (config) => {
     (config as any).__startTime = Date.now();
-    if (typeof window !== "undefined") {
-      const token = localStorage.getItem(TOKEN_KEY);
-      if (token && config.headers) {
-        config.headers.Authorization = `Bearer ${token}`;
+    if (typeof window !== "undefined" && !isPublicAuthEndpoint(config.url)) {
+      const token = getStoredAccessToken();
+      if (token) {
+        setAuthHeaderOnConfig(config, token);
       }
     }
 
@@ -144,7 +206,7 @@ apiClient.interceptors.response.use(
 
     return response;
   },
-  (error) => {
+  async (error) => {
     const durationMs = Date.now() - ((error.config as any)?.__startTime || Date.now());
 
     console.error(
@@ -177,16 +239,72 @@ apiClient.interceptors.response.use(
     if (apiLogs.length > 60) apiLogs.pop();
     notifyLogListeners();
 
-    if (error.response && error.response.status === 401) {
-      if (typeof window !== "undefined" && !window.location.pathname.includes("/login")) {
-        // Clear invalid or expired credentials immediately
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem(USER_KEY);
-        document.cookie = "inventarioya_auth_token=; path=/; max-age=0; SameSite=Lax";
-        const currentPath = window.location.pathname;
-        window.location.href = `/login?session=expired&redirect=${encodeURIComponent(currentPath)}`;
+    const originalRequest = error.config as (AxiosRequestConfig & { _retry?: boolean }) | undefined;
+    const status = error.response?.status;
+
+    if (
+      status === 401 &&
+      originalRequest &&
+      !isPublicAuthEndpoint(originalRequest.url) &&
+      typeof window !== "undefined"
+    ) {
+      // Already retried once with refreshed token -> unrecoverable, clear & redirect
+      if (originalRequest._retry) {
+        clearAuthStorage();
+        redirectToLoginWithExpiry();
+        return Promise.reject(error);
+      }
+
+      // If another concurrent request already updated the accessToken while this request was in-flight,
+      // replay immediately with the newer token without firing another refresh call.
+      const sentAuthHeader = getAuthHeaderFromConfig(originalRequest);
+      const latestAccessToken = getStoredAccessToken();
+      if (
+        latestAccessToken &&
+        sentAuthHeader &&
+        sentAuthHeader !== `Bearer ${latestAccessToken}`
+      ) {
+        originalRequest._retry = true;
+        setAuthHeaderOnConfig(originalRequest, latestAccessToken);
+        return apiClient(originalRequest);
+      }
+
+      // Gracefully handle older stored sessions that have no refreshToken
+      const refreshToken = getStoredRefreshToken();
+      if (!refreshToken) {
+        clearAuthStorage();
+        redirectToLoginWithExpiry();
+        return Promise.reject(error);
+      }
+
+      originalRequest._retry = true;
+
+      try {
+        if (!refreshPromise) {
+          refreshPromise = performTokenRefresh().finally(() => {
+            refreshPromise = null;
+          });
+        }
+        const newAccessToken = await refreshPromise;
+        setAuthHeaderOnConfig(originalRequest, newAccessToken);
+        return apiClient(originalRequest);
+      } catch (refreshError: any) {
+        const refreshStatus = refreshError?.response?.status;
+        const refreshMsg = refreshError?.message;
+        if (
+          refreshStatus === 401 ||
+          refreshStatus === 403 ||
+          refreshStatus === 400 ||
+          refreshMsg === "NO_REFRESH_TOKEN" ||
+          refreshMsg === "INVALID_REFRESH_RESPONSE"
+        ) {
+          clearAuthStorage();
+          redirectToLoginWithExpiry();
+        }
+        return Promise.reject(refreshError);
       }
     }
+
     return Promise.reject(error);
   }
 );
@@ -457,30 +575,61 @@ export const mockManualPayments: ManualPaymentSubmission[] = [
 
 export const AuthService = {
   getToken(): string | null {
-    if (typeof window === "undefined") return null;
-    return localStorage.getItem(TOKEN_KEY);
+    return getStoredAccessToken();
   },
 
-  async login(payload: { email: string; password: string; role?: string }): Promise<AuthResponse> {
-    const res = await apiClient.post(ApiEndpoints.login, payload);
-    if (res.data?.token) {
-      if (typeof window !== "undefined") {
-        localStorage.setItem(TOKEN_KEY, res.data.token);
-        localStorage.setItem(USER_KEY, JSON.stringify(res.data.user));
-        document.cookie = `inventarioya_auth_token=${res.data.token}; path=/; max-age=604800; SameSite=Lax`;
-      }
+  getRefreshToken(): string | null {
+    return getStoredRefreshToken();
+  },
+
+  getSessionId(): string | null {
+    return getStoredSessionId();
+  },
+
+  async login(payload: {
+    email: string;
+    password: string;
+    role?: string;
+    deviceName?: string;
+    platform?: string;
+  }): Promise<AuthResponse> {
+    const device = getDeviceMetadata();
+    const requestPayload = {
+      ...payload,
+      deviceName: payload.deviceName || device.deviceName,
+      platform: payload.platform || device.platform,
+    };
+    const res = await apiClient.post(ApiEndpoints.login, requestPayload);
+    const accessToken = res.data?.accessToken || res.data?.token;
+    if (accessToken) {
+      saveAuthSession({
+        token: res.data?.token || accessToken,
+        accessToken,
+        refreshToken: res.data?.refreshToken,
+        sessionId: res.data?.sessionId,
+        user: res.data?.user,
+      });
     }
     return res.data;
   },
 
   async register(payload: any): Promise<AuthResponse> {
-    const res = await apiClient.post(ApiEndpoints.register, payload);
-    if (res.data?.token) {
-      if (typeof window !== "undefined") {
-        localStorage.setItem(TOKEN_KEY, res.data.token);
-        localStorage.setItem(USER_KEY, JSON.stringify(res.data.user));
-        document.cookie = `inventarioya_auth_token=${res.data.token}; path=/; max-age=604800; SameSite=Lax`;
-      }
+    const device = getDeviceMetadata();
+    const requestPayload = {
+      ...payload,
+      deviceName: payload?.deviceName || device.deviceName,
+      platform: payload?.platform || device.platform,
+    };
+    const res = await apiClient.post(ApiEndpoints.register, requestPayload);
+    const accessToken = res.data?.accessToken || res.data?.token;
+    if (accessToken) {
+      saveAuthSession({
+        token: res.data?.token || accessToken,
+        accessToken,
+        refreshToken: res.data?.refreshToken,
+        sessionId: res.data?.sessionId,
+        user: res.data?.user,
+      });
     }
     return res.data;
   },
@@ -541,9 +690,10 @@ export const AuthService = {
   async deleteAccount(): Promise<any> {
     try {
       const res = await apiClient.delete(ApiEndpoints.deleteAccount);
+      await this.logout();
       return res.data;
     } catch {
-      this.logout();
+      await this.logout();
       return { message: "Account deleted successfully." };
     }
   },
@@ -584,13 +734,65 @@ export const AuthService = {
     }
   },
 
-  logout() {
+  async logout(): Promise<void> {
+    try {
+      const refreshToken = getStoredRefreshToken();
+      if (refreshToken) {
+        await apiClient.post(
+          ApiEndpoints.logout,
+          { refreshToken },
+          { timeout: 5000 }
+        );
+      }
+    } catch {
+      // Ignore network/offline errors on logout — local session is always cleared in finally
+    } finally {
+      clearAuthStorage();
+      if (typeof window !== "undefined") {
+        window.location.href = "/login";
+      }
+    }
+  },
+
+  async logoutAll(): Promise<{ message?: string }> {
+    const res = await apiClient.post(ApiEndpoints.logoutAll);
+    clearAuthStorage();
     if (typeof window !== "undefined") {
-      localStorage.removeItem(TOKEN_KEY);
-      localStorage.removeItem(USER_KEY);
-      document.cookie = "inventarioya_auth_token=; path=/; max-age=0; SameSite=Lax";
       window.location.href = "/login";
     }
+    return res.data;
+  },
+
+  async getSessions(): Promise<ActiveSessionsResponse> {
+    const res = await apiClient.get(ApiEndpoints.sessions);
+    const payload = res.data?.data || res.data || {};
+    const currentSessionId = getStoredSessionId();
+    const rawSessions: AuthSession[] = Array.isArray(payload.sessions)
+      ? payload.sessions
+      : Array.isArray(payload)
+      ? payload
+      : [];
+
+    const sessions = rawSessions.map((s) => ({
+      ...s,
+      isCurrent:
+        typeof s.isCurrent === "boolean"
+          ? s.isCurrent
+          : Boolean(currentSessionId && s.id === currentSessionId),
+    }));
+
+    return {
+      totalActiveDevices:
+        typeof payload.totalActiveDevices === "number"
+          ? payload.totalActiveDevices
+          : sessions.length,
+      sessions,
+    };
+  },
+
+  async revokeSession(sessionId: string): Promise<{ message?: string }> {
+    const res = await apiClient.delete(ApiEndpoints.sessionById(sessionId));
+    return res.data;
   },
 };
 

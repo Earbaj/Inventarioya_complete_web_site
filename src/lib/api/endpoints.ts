@@ -13,6 +13,11 @@ export const ApiEndpoints = {
   // ===========================================================================
   login: `${API_BASE_URL}/api/auth/login`,
   register: `${API_BASE_URL}/api/auth/register`,
+  refresh: `${API_BASE_URL}/api/auth/refresh`,
+  logout: `${API_BASE_URL}/api/auth/logout`,
+  logoutAll: `${API_BASE_URL}/api/auth/logout-all`,
+  sessions: `${API_BASE_URL}/api/auth/sessions`,
+  sessionById: (sessionId: string) => `${API_BASE_URL}/api/auth/sessions/${sessionId}`,
   forgotPassword: `${API_BASE_URL}/api/auth/forgot-password`,
   resetPassword: `${API_BASE_URL}/api/auth/reset-password`,
   me: `${API_BASE_URL}/api/auth/me`,
