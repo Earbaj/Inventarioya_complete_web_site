@@ -10,6 +10,7 @@ import { StandardA4Invoice } from "./invoice/StandardA4Invoice";
 import { CompactA4Invoice } from "./invoice/CompactA4Invoice";
 import { Thermal80mmReceipt } from "./invoice/Thermal80mmReceipt";
 import { DeliveryChallanInvoice } from "./invoice/DeliveryChallanInvoice";
+import { downloadInvoicePdfByMode } from "@/lib/pdf/generateInvoicePdf";
 
 export interface InvoicePrintModalProps {
   invoice: Invoice;
@@ -29,6 +30,7 @@ export function InvoicePrintModal({
 }: InvoicePrintModalProps) {
   const [printMode, setPrintMode] = useState<"a4" | "compact" | "thermal" | "challan">(initialMode);
   const [isDemoData, setIsDemoData] = useState<boolean>(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState<boolean>(false);
 
   // Active invoice: use demo data when toggled
   const activeInv = isDemoData ? dummyInvoice : invoice;
@@ -67,6 +69,25 @@ export function InvoicePrintModal({
     window.print();
   };
 
+  const handleDownloadPdf = async () => {
+    setIsDownloadingPdf(true);
+    try {
+      await downloadInvoicePdfByMode(printMode, {
+        invoice: activeInv,
+        shopName,
+        shopAddress,
+        shopPhone,
+        shopEmail,
+        displayCashier,
+        discountVal,
+      });
+    } catch (err) {
+      console.error("Failed to generate invoice PDF:", err);
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
+
   const handleExportCsv = () => {
     const rows = (activeInv.items || []).map((it, idx) => ({
       SL: idx + 1,
@@ -103,6 +124,8 @@ export function InvoicePrintModal({
           isDemoData={isDemoData}
           setIsDemoData={setIsDemoData}
           onExportCsv={handleExportCsv}
+          onDownloadPdf={handleDownloadPdf}
+          isDownloadingPdf={isDownloadingPdf}
           onPrint={handlePrint}
           onClose={onClose}
         />

@@ -1,10 +1,11 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { Invoice } from "@/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
-import { Printer, X } from "lucide-react";
+import { downloadSalesReportPdf } from "@/lib/pdf/generateReportsPdf";
+import { Printer, X, FileDown, Loader2 } from "lucide-react";
 
 export interface SalesReportModalProps {
   isOpen: boolean;
@@ -40,8 +41,29 @@ export function SalesReportModal({
   personName,
 }: SalesReportModalProps) {
   const { txt } = useLanguage();
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
   if (!isOpen) return null;
+
+  const handleDownloadPdf = async () => {
+    setIsDownloadingPdf(true);
+    try {
+      await downloadSalesReportPdf({
+        invoices,
+        totalSalesRevenue,
+        totalPaidAmount,
+        totalDueAmount,
+        shopName,
+        shopAddress,
+        shopPhone,
+        personName,
+      });
+    } catch (err) {
+      console.error("Failed to generate sales report PDF:", err);
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto">
@@ -56,11 +78,25 @@ export function SalesReportModal({
           </div>
           <div className="flex items-center gap-2">
             <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={isDownloadingPdf}
+              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              {isDownloadingPdf ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileDown className="w-4 h-4" />
+              )}
+              <span>{isDownloadingPdf ? txt("তৈরি হচ্ছে...", "Generating...") : txt("PDF ডাউনলোড", "Download PDF")}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => window.print()}
-              className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow flex items-center gap-2 transition-colors cursor-pointer"
+              className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Printer className="w-4 h-4" />
-              <span>{txt("প্রিন্ট / PDF সংরক্ষণ", "Print / Save as PDF")}</span>
+              <span>{txt("প্রিন্ট", "Print")}</span>
             </button>
             <button
               onClick={onClose}

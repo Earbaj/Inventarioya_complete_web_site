@@ -10,6 +10,8 @@ import {
   SlidersHorizontal,
   Sparkles,
   Truck,
+  FileDown,
+  Loader2,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 
@@ -19,6 +21,8 @@ export interface InvoiceControlBarProps {
   isDemoData: boolean;
   setIsDemoData: (val: boolean | ((prev: boolean) => boolean)) => void;
   onExportCsv: () => void;
+  onDownloadPdf?: () => void;
+  isDownloadingPdf?: boolean;
   onPrint: () => void;
   onClose: () => void;
 }
@@ -33,6 +37,8 @@ export function InvoiceControlBar({
   isDemoData,
   setIsDemoData,
   onExportCsv,
+  onDownloadPdf,
+  isDownloadingPdf = false,
   onPrint,
   onClose,
 }: InvoiceControlBarProps) {
@@ -125,14 +131,31 @@ export function InvoiceControlBar({
           <span className="hidden sm:inline">{txt("CSV এক্সপোর্ট", "Export CSV")}</span>
         </button>
 
+        {onDownloadPdf && (
+          <button
+            type="button"
+            onClick={onDownloadPdf}
+            disabled={isDownloadingPdf}
+            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow flex items-center gap-1.5 transition-colors cursor-pointer"
+            title={txt("jsPDF দিয়ে সরাসরি PDF ডাউনলোড করুন", "Download PDF directly using jsPDF")}
+          >
+            {isDownloadingPdf ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileDown className="w-4 h-4" />
+            )}
+            <span>{isDownloadingPdf ? txt("তৈরি হচ্ছে...", "Generating...") : txt("PDF ডাউনলোড", "Download PDF")}</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onPrint}
-          className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow flex items-center gap-2 transition-colors cursor-pointer"
-          title={txt("প্রিন্ট দিন বা PDF সেভ করুন", "Print or save as PDF")}
+          className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow flex items-center gap-1.5 transition-colors cursor-pointer"
+          title={txt("প্রিন্ট দিন বা ব্রাউজার PDF সেভ করুন", "Print receipt or page")}
         >
           <Printer className="w-4 h-4" />
-          <span>{txt("প্রিন্ট / PDF সেভ", "Print / Save as PDF")}</span>
+          <span>{txt("প্রিন্ট", "Print")}</span>
         </button>
 
         <button

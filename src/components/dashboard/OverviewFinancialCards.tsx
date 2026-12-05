@@ -5,7 +5,7 @@ import Link from "next/link";
 import { formatCurrency } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
 import { ShimmerCard } from "@/components/ui/ShimmerSkeleton";
-import { ShoppingCart, DollarSign, Wallet, TrendingUp, TrendingDown } from "lucide-react";
+import { ShoppingCart, DollarSign, Wallet } from "lucide-react";
 
 export interface OverviewFinancialCardsProps {
   loading: boolean;
@@ -35,6 +35,10 @@ export function OverviewFinancialCards({
   totalExpenses,
 }: OverviewFinancialCardsProps) {
   const { txt } = useLanguage();
+
+  // মোট বিক্রয়ের বিপরীতে নিট লাভ বা ক্ষতির শতকরা হার (%)
+  const netProfitPercentage =
+    totalSales > 0 ? Number(((netProfit / totalSales) * 100).toFixed(1)) : 0;
 
   if (loading) {
     return (
@@ -123,7 +127,7 @@ export function OverviewFinancialCards({
 
       {/* ৪. নিট লাভ বা নিট ক্ষতি */}
       <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-sm relative overflow-hidden group hover:border-slate-700 transition-colors">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-slate-400">
             {netProfit > 0
               ? txt("প্রকৃত নিট লাভ (Net Profit)", "Net Profit")
@@ -131,17 +135,18 @@ export function OverviewFinancialCards({
               ? txt("প্রকৃত নিট ক্ষতি (Net Loss)", "Net Loss")
               : txt("ব্যালেন্সড (সমান)", "Net Balance")}
           </span>
-          <div
-            className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+          <span
+            className={`h-8 px-2.5 rounded-lg text-xs font-bold font-mono border inline-flex items-center justify-center shrink-0 ${
               netProfit > 0
-                ? "bg-emerald-500/10 text-emerald-400"
+                ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
                 : netProfit < 0
-                ? "bg-rose-500/10 text-rose-400"
-                : "bg-slate-800 text-slate-300"
+                ? "bg-rose-500/10 text-rose-400 border-rose-500/20"
+                : "bg-slate-800 text-slate-300 border-slate-700"
             }`}
+            title={txt("মোট বিক্রয়ের বিপরীতে নিট লাভের হার", "Net profit percentage of total sales")}
           >
-            {netProfit >= 0 ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
-          </div>
+            {netProfitPercentage > 0 ? `+${netProfitPercentage}%` : `${netProfitPercentage}%`}
+          </span>
         </div>
         <div className="mt-3">
           <div className="flex items-center gap-2">

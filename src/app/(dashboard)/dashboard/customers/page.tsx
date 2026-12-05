@@ -43,8 +43,11 @@ import {
   Banknote,
   Receipt,
   MoreVertical,
+  FileDown,
+  Loader2,
 } from "lucide-react";
 import { ShimmerTableRows, ShimmerCard } from "@/components/ui/ShimmerSkeleton";
+import { downloadCustomerStatementPdf } from "@/lib/pdf/generateReportsPdf";
 
 function WhatsAppIcon({ className = "w-4 h-4", style }: { className?: string; style?: React.CSSProperties }) {
   return (
@@ -86,6 +89,7 @@ export default function CustomersPage() {
   const [pdfLedgerEntries, setPdfLedgerEntries] = useState<CustomerLedgerEntry[]>([]);
   const [allPdfEntries, setAllPdfEntries] = useState<CustomerLedgerEntry[]>([]);
   const [pdfLedgerLoading, setPdfLedgerLoading] = useState(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfStartDate, setPdfStartDate] = useState("");
   const [pdfEndDate, setPdfEndDate] = useState("");
   const [statementFormat, setStatementFormat] = useState<"classic" | "modern" | "compact" | "thermal">("classic");
@@ -807,6 +811,27 @@ export default function CustomersPage() {
 
   // Extract the person's name who generated the document (not the shop name)
   const personName = extractPersonName(activeUser, pdfShopName);
+
+  const handleDownloadCustomerPdf = async () => {
+    setIsDownloadingPdf(true);
+    try {
+      await downloadCustomerStatementPdf({
+        shopName: pdfShopName,
+        shopAddress: pdfShopAddress,
+        shopPhone: pdfShopPhone,
+        personName,
+        selectedCustomer: selectedCustomerForPdf,
+        ledgerEntries: pdfLedgerEntries,
+        financials: pdfFinancials,
+        allCustomers: customers,
+        totalOutstandingDue,
+      });
+    } catch (err) {
+      console.error("Failed to generate customer PDF:", err);
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
 
   return (
     <div className="flex-1 flex flex-col min-h-screen">
@@ -2587,11 +2612,25 @@ export default function CustomersPage() {
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
+                    type="button"
+                    onClick={handleDownloadCustomerPdf}
+                    disabled={isDownloadingPdf || pdfLedgerLoading}
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow transition-colors cursor-pointer"
+                  >
+                    {isDownloadingPdf ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <FileDown className="w-4 h-4" />
+                    )}
+                    <span>{isDownloadingPdf ? txt("তৈরি হচ্ছে...", "Generating...") : txt("PDF ডাউনলোড", "Download PDF")}</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => window.print()}
-                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-xl flex items-center gap-2 shadow transition-colors"
+                    className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow transition-colors cursor-pointer"
                   >
                     <Printer className="w-4 h-4" />
-                    <span>{txt("প্রিন্ট / PDF সেভ", "Print / Save PDF")}</span>
+                    <span>{txt("প্রিন্ট", "Print")}</span>
                   </button>
                   <button
                     onClick={() => setShowPdfModal(false)}
