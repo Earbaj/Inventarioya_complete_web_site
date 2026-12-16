@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { SalesService, AuthService, BranchesService, ReturnsService } from "@/lib/api/client";
 import { Invoice, Branch, ReturnRecord } from "@/types";
-import { formatDate, downloadCsvFile, extractPersonName } from "@/lib/utils";
+import { formatDate, downloadCsvFile, extractPersonName, formatCurrency } from "@/lib/utils";
 import { InvoicePrintModal } from "@/components/pos/InvoicePrintModal";
 import { ReturnProcessModal } from "@/components/sales/ReturnProcessModal";
 import { SalesMetricsCards } from "@/components/sales/SalesMetricsCards";
@@ -364,10 +364,11 @@ export default function SalesHistoryPage() {
           onSuccess={(record) => {
             setReturnModalInvoice(null);
             const refundAmt = record?.totalRefund ?? record?.totalRefundAmount ?? 0;
+            const formattedRefund = formatCurrency(refundAmt);
             setReturnSuccessMsg(
               txt(
-                `ইনভয়েস #${record?.invoiceNumber || returnModalInvoice.invoiceNumber} এর রিটার্ন সফল হয়েছে! রিফান্ড: ৳${refundAmt}`,
-                `Return processed successfully for invoice #${record?.invoiceNumber || returnModalInvoice.invoiceNumber}! Refund: ৳${refundAmt}`
+                `ইনভয়েস #${record?.invoiceNumber || returnModalInvoice.invoiceNumber} এর রিটার্ন সফল হয়েছে! রিফান্ড: ${formattedRefund}`,
+                `Return processed successfully for invoice #${record?.invoiceNumber || returnModalInvoice.invoiceNumber}! Refund: ${formattedRefund}`
               )
             );
             loadSales(1, 100);

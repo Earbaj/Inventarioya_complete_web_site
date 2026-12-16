@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Invoice } from "@/types";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency, formatDate, toMoney } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
 import { ShimmerTableRows } from "@/components/ui/ShimmerSkeleton";
 import {
@@ -71,7 +71,7 @@ export function SalesInvoiceTable({
               </tr>
             ) : (
               invoices.map((inv, idx) => {
-                const isDue = Number(inv.dueAmount || 0) > 0;
+                const isDue = toMoney(inv.dueAmount) > 0;
                 const status = inv.status?.toUpperCase() || (isDue ? "DUE" : "PAID");
                 const invKey = inv.id || inv.invoiceNumber || String(idx);
 
@@ -92,7 +92,7 @@ export function SalesInvoiceTable({
                       {inv.isReturned === "partially_returned" ? (
                         <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
                           {txt("আংশিক ফেরত", "Partial Ret.")}
-                          {Number(inv.totalRefunded) > 0 ? ` (-৳${inv.totalRefunded})` : ""}
+                          {toMoney(inv.totalRefunded) > 0 ? ` (-${formatCurrency(inv.totalRefunded)})` : ""}
                         </span>
                       ) : inv.isReturned === "fully_returned" ? (
                         <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-purple-500/20 text-purple-400 border border-purple-500/30">

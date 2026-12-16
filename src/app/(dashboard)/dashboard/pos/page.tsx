@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
-import { InventoryService, SalesService, AuthService, CustomerService } from "@/lib/api/client";
-import { ProductItem, Category, Invoice } from "@/types";
-import { formatCurrency, extractPersonName, round2 } from "@/lib/utils";
+import { InventoryService, SalesService, AuthService, CustomerService, SystemService } from "@/lib/api/client";
+import { ProductItem, Category, Invoice, User } from "@/types";
+import { formatCurrency, extractPersonName, toMoney } from "@/lib/utils";
 import { ThermalReceipt } from "@/components/pos/ThermalReceipt";
 import { PosProductCatalog } from "@/components/pos/PosProductCatalog";
 import { PosCustomerSelect } from "@/components/pos/PosCustomerSelect";
@@ -41,6 +41,8 @@ export default function PosTerminalPage() {
   // ইনভয়েস ও চেকআউট স্টেট
   const [completedInvoice, setCompletedInvoice] = useState<Invoice | null>(null);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const isCheckingOutRef = useRef(false);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
 
   // কাস্টমার স্টেট হুক
   const {
@@ -87,11 +89,17 @@ export default function PosTerminalPage() {
     setPaidAmount,
     dueAmount,
     changeAmount,
+    clientSaleId,
     addToCart,
     setExactQuantity,
+    setUnitPrice,
     removeFromCart,
     clearCart,
-  } = usePosCart((msg) => setStockWarning(msg));
+  } = usePosCart((msg) => setStockWarning(msg), !selectedCustomer);
+
+  const canOverridePrice =
+    currentUser?.role?.toLowerCase() === "admin" ||
+    currentUser?.permissions?.canOverridePrice === true;
 
   // ৩ সেকেন্ড পর স্বয়ংক্রিয়ভাবে স্টক সতর্কবার্তা বন্ধ করা
   useEffect(() => {
@@ -101,8 +109,11 @@ export default function PosTerminalPage() {
     }
   }, [stockWarning]);
 
-  // প্রাথমিক পণ্য, ক্যাটাগরি ও কাস্টমার লোড
+  // প্রাথমিক পণ্য, ক্যাটাগরি ও কাস্টমার লোড + সাইলেন্ট হেলথ ওয়েকআপ
   useEffect(() => {
+    setCurrentUser(AuthService.getCurrentUser());
+    SystemService.pingHealth();
+
     async function loadData() {
       try {
         const [prods, cats, custs] = await Promise.all([
@@ -125,7 +136,18 @@ export default function PosTerminalPage() {
 
   // বিক্রয় সম্পন্ন (Checkout) হ্যান্ডলার
   const handleCheckout = async () => {
-    if (cart.length === 0) return;
+    if (isCheckingOutRef.current || isCheckingOut || cart.length === 0) return;
+
+    const isWalkIn = !selectedCustomer;
+    if (isWalkIn && toMoney(paidAmount) < toMoney(grandTotal)) {
+      setStockWarning(
+        txt(
+          "ওয়াক-ইন কাস্টমারের জন্য বাকি বিক্রয় অনুমোদিত নয়। অনুগ্রহ করে সম্পূর্ণ বিল পরিশোধ করুন।",
+          "Walk-in Customer cannot have due balance. Paid amount must cover the Grand Total."
+        )
+      );
+      return;
+    }
 
     // স্টক যাচাই
     const invalidItem = cart.find(
@@ -146,32 +168,34 @@ export default function PosTerminalPage() {
       return;
     }
 
+    isCheckingOutRef.current = true;
     setIsCheckingOut(true);
 
     try {
-      const activeBranchId =
-        typeof window !== "undefined" ? localStorage.getItem("selected_branch_id") : null;
-      const currentUser = AuthService.getCurrentUser();
+      const activeUser = AuthService.getCurrentUser() || currentUser;
+      const safePaid = toMoney(paidAmount);
+      const safeGrandTotal = toMoney(grandTotal);
+      const safeDue = isWalkIn ? 0 : toMoney(dueAmount);
 
       const payload = {
+        clientSaleId,
         customerId: selectedCustomer?.id || "walk-in",
         customerName: customerName || "Walk-in Customer",
         customerPhone: customerPhone || "",
         items: cart.map((item) => ({
           itemId: item.id,
           name: item.name,
-          quantity: round2(item.cartQuantity),
-          unitPrice: round2(item.sellingPrice),
+          quantity: toMoney(item.cartQuantity),
+          unitPrice: toMoney(item.sellingPrice),
         })),
-        subtotal: round2(subtotal),
-        discount: round2(discountAmount),
-        tax: round2(taxAmount),
-        grandTotal: round2(grandTotal),
-        paidAmount: round2(paidAmount),
-        dueAmount: round2(dueAmount),
-        paymentMethod: dueAmount === grandTotal ? "DUE" : paymentMethod,
-        cashierName: extractPersonName(currentUser),
-        branchId: activeBranchId || currentUser?.branchId || null,
+        subtotal: toMoney(subtotal),
+        discount: toMoney(discountAmount),
+        tax: toMoney(taxAmount),
+        grandTotal: safeGrandTotal,
+        paidAmount: safePaid,
+        dueAmount: safeDue,
+        paymentMethod: !isWalkIn && safeDue === safeGrandTotal ? "DUE" : paymentMethod === "DUE" && isWalkIn ? "CASH" : paymentMethod,
+        cashierName: extractPersonName(activeUser),
       };
 
       const newInvoice = await SalesService.createSale(payload);
@@ -182,7 +206,7 @@ export default function PosTerminalPage() {
         prevProds.map((prod) => {
           const soldItem = cart.find((item) => item.id === prod.id);
           if (soldItem) {
-            const newStock = Math.max(0, prod.stockQuantity - soldItem.cartQuantity);
+            const newStock = Math.max(0, toMoney(prod.stockQuantity - soldItem.cartQuantity));
             return {
               ...prod,
               stockQuantity: newStock,
@@ -194,12 +218,12 @@ export default function PosTerminalPage() {
       );
 
       // কাস্টমারের বকেয়া ব্যালেন্স স্থানীয়ভাবে আপডেট
-      if (selectedCustomer && dueAmount > 0) {
+      if (selectedCustomer && safeDue > 0) {
         setCustomers((prevCusts) =>
           prevCusts.map((c) => {
             if (c.id === selectedCustomer.id) {
-              const currentBal = Number(c.closingBalance || 0);
-              const updatedBal = round2(currentBal - dueAmount);
+              const currentBal = toMoney(c.closingBalance);
+              const updatedBal = toMoney(currentBal - safeDue);
               return { ...c, closingBalance: updatedBal.toFixed(2) };
             }
             return c;
@@ -207,7 +231,7 @@ export default function PosTerminalPage() {
         );
       }
 
-      // কার্ট ও কাস্টমার রিসেট
+      // বিক্রয় সফল হলে কার্ট ও কাস্টমার রিসেট (এবং নতুন clientSaleId তৈরি)
       clearCart();
       setSelectedCustomer(null);
       setCustomerName("Walk-in Customer");
@@ -218,6 +242,7 @@ export default function PosTerminalPage() {
       const msg = err.message || "Checkout failed. Please check network and stock.";
       setStockWarning(msg);
     } finally {
+      isCheckingOutRef.current = false;
       setIsCheckingOut(false);
     }
   };
@@ -344,7 +369,15 @@ export default function PosTerminalPage() {
           {/* কার্ট আইটেম তালিকা */}
           <PosCartItemList
             cart={cart}
+            canOverridePrice={canOverridePrice}
             onSetExactQuantity={setExactQuantity}
+            onSetUnitPrice={
+              canOverridePrice
+                ? (id, p) => {
+                    if (canOverridePrice) setUnitPrice(id, p);
+                  }
+                : undefined
+            }
             onRemoveFromCart={removeFromCart}
           />
 

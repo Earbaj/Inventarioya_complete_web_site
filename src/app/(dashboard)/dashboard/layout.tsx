@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { Sidebar } from "@/components/layout/Sidebar";
-import { AuthService } from "@/lib/api/client";
+import { AuthService, SystemService } from "@/lib/api/client";
 import { SidebarProvider } from "@/context/SidebarContext";
 import { User } from "@/types";
 import { useLanguage } from "@/context/LanguageContext";
@@ -55,6 +55,7 @@ export default function DashboardLayout({
 
     setUser(currentUser);
     setIsAuthenticated(true);
+    SystemService.pingHealth();
   }, [router, pathname]);
 
   // While authenticating, NEVER expose dashboard UI or child components to unauthenticated visitors

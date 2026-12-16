@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { SuppliersService, InventoryService } from "@/lib/api/client";
 import { Supplier, PurchaseOrder, PurchaseOrderItem, ProductItem, Category } from "@/types";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency, formatDate, toMoney } from "@/lib/utils";
 import {
   Truck,
   Plus,
@@ -50,6 +50,7 @@ export default function SuppliersPage() {
 
   // Status & Error
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   // New Supplier Form State
@@ -104,6 +105,7 @@ export default function SuppliersPage() {
     initialOrderQty: 10,
   });
   const [isCreatingProduct, setIsCreatingProduct] = useState(false);
+  const isCreatingProductRef = useRef(false);
   const [quickProductError, setQuickProductError] = useState<string | null>(null);
 
   // Load Data
@@ -222,15 +224,16 @@ export default function SuppliersPage() {
   // Quick Create New Product inside PO Modal
   const handleQuickCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickProduct.name.trim()) return;
+    if (isCreatingProductRef.current || isCreatingProduct || !quickProduct.name.trim()) return;
 
+    isCreatingProductRef.current = true;
     setIsCreatingProduct(true);
     setQuickProductError(null);
 
     try {
       const orderQty = Math.max(1, Number(quickProduct.initialOrderQty) || 1);
-      const buyPrice = Math.max(0, Number(quickProduct.buyPrice) || 0);
-      const sellPrice = Math.max(0, Number(quickProduct.sellPrice) || buyPrice);
+      const buyPrice = toMoney(Math.max(0, Number(quickProduct.buyPrice) || 0));
+      const sellPrice = toMoney(Math.max(0, Number(quickProduct.sellPrice) || buyPrice));
 
       const created = await InventoryService.createProduct({
         name: quickProduct.name.trim(),
@@ -256,7 +259,7 @@ export default function SuppliersPage() {
             name: created.name,
             quantity: orderQty,
             buyPrice: buyPrice,
-            totalPrice: orderQty * buyPrice,
+            totalPrice: toMoney(orderQty * buyPrice),
           },
         ],
       }));
@@ -277,22 +280,25 @@ export default function SuppliersPage() {
       console.error("Failed to quick create product:", err);
       setQuickProductError(err.message || "Failed to create product");
     } finally {
+      isCreatingProductRef.current = false;
       setIsCreatingProduct(false);
     }
   };
 
   // Calculated PO Totals
   const calculatedPOTotal = useMemo(() => {
-    return newPO.items.reduce((sum, item) => sum + item.totalPrice, 0);
+    return toMoney(newPO.items.reduce((sum, item) => sum + toMoney(item.totalPrice), 0));
   }, [newPO.items]);
 
   const calculatedPODue = useMemo(() => {
-    return Math.max(0, calculatedPOTotal - (Number(newPO.paidAmount) || 0));
+    return toMoney(Math.max(0, calculatedPOTotal - toMoney(newPO.paidAmount)));
   }, [calculatedPOTotal, newPO.paidAmount]);
 
   // Create Supplier Handler
   const handleAddSupplier = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSubmitting) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     setActionError(null);
     try {
@@ -304,6 +310,7 @@ export default function SuppliersPage() {
       console.error("Failed to create supplier", err);
       setActionError(err.message || "Failed to create supplier");
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -311,6 +318,7 @@ export default function SuppliersPage() {
   // Create Purchase Order Handler
   const handleCreatePO = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSubmitting) return;
     if (!newPO.supplierId) {
       setActionError("Please select a supplier.");
       return;
@@ -320,6 +328,7 @@ export default function SuppliersPage() {
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     setActionError(null);
 
@@ -329,15 +338,15 @@ export default function SuppliersPage() {
         date: newPO.date ? new Date(newPO.date).toISOString() : new Date().toISOString(),
         totalAmount: calculatedPOTotal,
         totalCost: calculatedPOTotal,
-        paidAmount: Math.min(calculatedPOTotal, Math.max(0, Number(newPO.paidAmount) || 0)),
+        paidAmount: toMoney(Math.min(calculatedPOTotal, Math.max(0, toMoney(newPO.paidAmount)))),
         status: newPO.status || "received",
         note: newPO.note || "",
         items: newPO.items.map((i) => ({
           itemId: i.itemId,
           name: i.name,
-          quantity: i.quantity,
-          buyPrice: i.buyPrice,
-          totalPrice: i.totalPrice,
+          quantity: toMoney(i.quantity),
+          buyPrice: toMoney(i.buyPrice),
+          totalPrice: toMoney(i.totalPrice),
         })),
       };
 
@@ -367,6 +376,7 @@ export default function SuppliersPage() {
       console.error("Failed to create purchase order", err);
       setActionError(err.message || "Failed to create purchase order");
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -1375,8 +1385,9 @@ export default function SuppliersPage() {
               <div className="pt-2 flex justify-end gap-2 border-t dark:border-slate-800 border-slate-200">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setShowCreatePO(false)}
-                  className="px-4 py-2 rounded-xl dark:bg-slate-800 bg-slate-100 dark:text-slate-300 text-slate-700 hover:dark:bg-slate-700 hover:bg-slate-200 font-semibold transition-colors"
+                  className="px-4 py-2 rounded-xl dark:bg-slate-800 bg-slate-100 dark:text-slate-300 text-slate-700 hover:dark:bg-slate-700 hover:bg-slate-200 disabled:opacity-50 disabled:cursor-not-allowed font-semibold transition-colors"
                 >
                   {txt("বাতিল", "Cancel")}
                 </button>
@@ -1488,15 +1499,16 @@ export default function SuppliersPage() {
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setShowAddSupplier(false)}
-                  className="px-3.5 py-2 rounded-xl dark:bg-slate-800 bg-slate-100 dark:text-slate-300 text-slate-700 hover:dark:bg-slate-700 hover:bg-slate-200 font-semibold"
+                  className="px-3.5 py-2 rounded-xl dark:bg-slate-800 bg-slate-100 dark:text-slate-300 text-slate-700 hover:dark:bg-slate-700 hover:bg-slate-200 disabled:opacity-50 disabled:cursor-not-allowed font-semibold"
                 >
                   {txt("বাতিল", "Cancel")}
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold shadow-md flex items-center gap-1.5"
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold shadow-md flex items-center gap-1.5"
                 >
                   {isSubmitting ? (
                     <>

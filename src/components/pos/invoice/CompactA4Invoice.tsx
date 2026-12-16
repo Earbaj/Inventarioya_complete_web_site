@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Invoice } from "@/types";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency, formatDate, toMoney, isSafeImageUrl } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
 
 export interface CompactA4InvoiceProps {
@@ -42,7 +42,7 @@ export function CompactA4Invoice({
       {/* 1. Header: Company & Compact Invoice Meta */}
       <div className="border-b-2 border-slate-900 pb-3 flex justify-between items-start gap-4">
         <div className="flex items-start gap-2.5">
-          {logoUrl && (
+          {logoUrl && isSafeImageUrl(logoUrl) && (
             <img
               src={logoUrl}
               alt={shopName}
@@ -130,7 +130,7 @@ export function CompactA4Invoice({
             <th className="py-1.5 px-2.5 border border-slate-900">{txt("পণ্যের বিবরণ", "Item Description")}</th>
             <th className="py-1.5 px-2.5 text-right border border-slate-900">{txt("একক দর", "Rate")}</th>
             <th className="py-1.5 px-2.5 text-center border border-slate-900">{txt("পরিমাণ", "Qty")}</th>
-            {Number(activeInv.discount) > 0 && (
+            {toMoney(activeInv.discount) > 0 && (
               <th className="py-1.5 px-2.5 text-right border border-slate-900">{txt("ছাড়", "Discount")}</th>
             )}
             <th className="py-1.5 px-2.5 text-right border border-slate-900">{txt("মোট মূল্য", "Total")}</th>
@@ -138,11 +138,11 @@ export function CompactA4Invoice({
         </thead>
         <tbody className="text-slate-800">
           {activeInv.items.map((item, idx) => {
-            const unitRate = Number(item.unitPrice ?? item.price ?? 0);
-            const lineTotal = Number(
-              item.totalPrice ?? item.total ?? unitRate * item.quantity
+            const unitRate = toMoney(item.unitPrice ?? item.price);
+            const lineTotal = toMoney(
+              item.totalPrice ?? item.total ?? unitRate * toMoney(item.quantity)
             );
-            const itemDisc = Number(item.discount ?? 0);
+            const itemDisc = toMoney(item.discount);
 
             return (
               <tr key={idx} className="hover:bg-slate-50/50">
@@ -158,7 +158,7 @@ export function CompactA4Invoice({
                 <td className="py-1.5 px-2.5 text-center font-bold text-slate-900 border border-slate-300">
                   {item.quantity}
                 </td>
-                {Number(activeInv.discount) > 0 && (
+                {toMoney(activeInv.discount) > 0 && (
                   <td className="py-1.5 px-2.5 text-right text-emerald-700 font-mono border border-slate-300">
                     {itemDisc > 0 ? (
                       <span>
@@ -167,9 +167,9 @@ export function CompactA4Invoice({
                           const itemPct =
                             (item as any).discountPercent ||
                             (item.discountType === "percent" || item.discountType === "percentage"
-                              ? Number(item.discount)
-                              : unitRate * item.quantity > 0
-                              ? Math.round((itemDisc / (unitRate * item.quantity)) * 100 * 10) / 10
+                              ? toMoney(item.discount)
+                              : unitRate * toMoney(item.quantity) > 0
+                              ? Math.round((itemDisc / (unitRate * toMoney(item.quantity))) * 100 * 10) / 10
                               : 0);
                           return itemPct > 0 ? ` (${itemPct}%)` : "";
                         })()}
@@ -218,7 +218,7 @@ export function CompactA4Invoice({
                     )}
                   </span>
                 ) : (
-                  "৳ 0"
+                  formatCurrency(0)
                 )}
               </td>
             </tr>

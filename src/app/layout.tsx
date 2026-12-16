@@ -9,6 +9,7 @@ export const metadata: Metadata = {
 };
 
 import { ApiLogDrawer } from "@/components/ui/ApiLogDrawer";
+import { ServerWakeupBanner } from "@/components/ui/ServerWakeupBanner";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { LanguageProvider } from "@/context/LanguageContext";
 
@@ -50,6 +51,7 @@ export default function RootLayout({
       <body className="min-h-screen bg-slate-50 dark:bg-slate-950 font-sans text-slate-900 dark:text-slate-100 antialiased selection:bg-indigo-500 selection:text-white transition-colors duration-200">
         <ThemeProvider>
           <LanguageProvider>
+            <ServerWakeupBanner />
             {children}
             <ApiLogDrawer />
           </LanguageProvider>

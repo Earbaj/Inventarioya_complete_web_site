@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Invoice } from "@/types";
+import { isSafeImageUrl } from "@/lib/utils";
 
 export interface DeliveryChallanInvoiceProps {
   activeInv: Invoice;
@@ -71,7 +72,7 @@ export function DeliveryChallanInvoice({
       <div>
         {/* ১. হেডার সেকশন (সেন্টারড শপ বিবরণী) */}
         <div className="text-center pb-3">
-          {logoUrl && (
+          {logoUrl && isSafeImageUrl(logoUrl) && (
             <div className="flex justify-center mb-2 print:mb-1">
               <img
                 src={logoUrl}

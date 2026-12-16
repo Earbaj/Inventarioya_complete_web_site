@@ -11,6 +11,7 @@ export interface CsvImportModalProps {
   setSelectedFile: (file: File | null) => void;
   importStatus: string;
   canViewBuyPrice: boolean;
+  isSubmitting?: boolean;
   onImportCsv: (e: React.FormEvent) => void;
 }
 
@@ -25,6 +26,7 @@ export function CsvImportModal({
   setSelectedFile,
   importStatus,
   canViewBuyPrice,
+  isSubmitting = false,
   onImportCsv,
 }: CsvImportModalProps) {
   const { txt } = useLanguage();
@@ -89,17 +91,20 @@ export function CsvImportModal({
           <div className="flex justify-end gap-2">
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold cursor-pointer"
             >
               {txt("বাতিল", "Cancel")}
             </button>
             <button
               type="submit"
-              disabled={!selectedFile}
+              disabled={!selectedFile || isSubmitting}
               className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-bold shadow-md cursor-pointer disabled:cursor-not-allowed"
             >
-              {txt("আপলোড ও ইমপোর্ট করুন", "Upload & Import")}
+              {isSubmitting
+                ? txt("ইমপোর্ট হচ্ছে...", "Importing...")
+                : txt("আপলোড ও ইমপোর্ট করুন", "Upload & Import")}
             </button>
           </div>
         </form>

@@ -5,6 +5,7 @@ export interface UserPermissions {
   canExportExcel?: boolean;
   canEditCustomers?: boolean;
   canViewBuyPrice?: boolean;
+  canOverridePrice?: boolean;
   [key: string]: any;
 }
 
@@ -254,6 +255,11 @@ export interface ReturnRecord {
   returnedItems: ReturnedItemDetail[];
   totalRefund?: string | number;
   totalRefundAmount?: string | number;
+  dueReduced?: string | number;
+  dueAdjusted?: string | number;
+  cashRefund?: string | number;
+  cashPayout?: string | number;
+  remainingDue?: string | number;
   refundMethod: "cash" | "due_adjust" | "bkash" | "nagad" | string;
   date?: string | Date;
   createdAt?: string;
@@ -515,6 +521,11 @@ export interface PaginatedCustomersResponse {
     totalPages: number;
     hasNextPage: boolean;
     hasPrevPage: boolean;
+    totalCustomerDue?: string | number;
+  };
+  summary?: {
+    totalCustomerDue?: string | number;
+    totalDue?: string | number;
   };
 }
 

@@ -2,7 +2,7 @@
 
 import React from "react";
 import { ReturnRecord, Invoice } from "@/types";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency, formatDate, toMoney } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
 import { ShimmerTableRows } from "@/components/ui/ShimmerSkeleton";
 import { ReturnMetricsCards } from "@/components/sales/ReturnMetricsCards";
@@ -41,27 +41,36 @@ export function ReturnsLogTable({
 }: ReturnsLogTableProps) {
   const { txt } = useLanguage();
 
-  const totalRefundAmount = returnsList.reduce(
-    (acc, r) => acc + (Number(r.totalRefund ?? r.totalRefundAmount) || 0),
-    0
-  );
-
-  const totalRestockedQty = returnsList.reduce(
-    (acc, r) =>
-      acc +
-      (r.returnedItems?.reduce(
-        (iSum, i) => iSum + (Number(i.quantity) || 0),
-        0
-      ) || 0),
-    0
-  );
-
-  const dueAdjustedAmount = returnsList
-    .filter((r) => r.refundMethod === "due_adjust")
-    .reduce(
-      (acc, r) => acc + (Number(r.totalRefund ?? r.totalRefundAmount) || 0),
+  const totalRefundAmount = toMoney(
+    returnsList.reduce(
+      (acc, r) => acc + toMoney(r.totalRefund ?? r.totalRefundAmount),
       0
-    );
+    )
+  );
+
+  const totalRestockedQty = toMoney(
+    returnsList.reduce(
+      (acc, r) =>
+        acc +
+        (r.returnedItems?.reduce(
+          (iSum, i) => iSum + toMoney(i.quantity),
+          0
+        ) || 0),
+      0
+    )
+  );
+
+  const dueAdjustedAmount = toMoney(
+    returnsList.reduce((acc, r) => {
+      if (r.dueReduced != null || r.dueAdjusted != null) {
+        return acc + toMoney(r.dueReduced ?? r.dueAdjusted);
+      }
+      if (r.refundMethod === "due_adjust") {
+        return acc + toMoney(r.totalRefund ?? r.totalRefundAmount);
+      }
+      return acc;
+    }, 0)
+  );
 
   const renderMethodBadge = (refundMethod?: string) => {
     const m = (refundMethod || "cash").toLowerCase();
@@ -202,8 +211,8 @@ export function ReturnsLogTable({
                           {ret.returnedItems?.map((item, idx) => {
                             const itemTotalRefund =
                               item.refundAmount != null
-                                ? Number(item.refundAmount)
-                                : Number(item.refundAmountPerUnit || 0) * item.quantity;
+                                ? toMoney(item.refundAmount)
+                                : toMoney(toMoney(item.refundAmountPerUnit) * toMoney(item.quantity));
                             return (
                               <div
                                 key={idx}
@@ -229,7 +238,7 @@ export function ReturnsLogTable({
                         {renderMethodBadge(ret.refundMethod)}
                       </td>
                       <td className="py-3 px-4 text-right font-mono font-bold text-rose-400 text-sm">
-                        -{formatCurrency(Number(ret.totalRefund ?? ret.totalRefundAmount ?? 0))}
+                        -{formatCurrency(toMoney(ret.totalRefund ?? ret.totalRefundAmount))}
                       </td>
                       <td className="py-3 px-4 text-right">
                         {linkedInv ? (

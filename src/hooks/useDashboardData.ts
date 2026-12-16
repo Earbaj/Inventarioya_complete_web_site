@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from "react";
 import { DashboardService, SalesService } from "@/lib/api/client";
 import { DashboardStats, Invoice } from "@/types";
 import { useLanguage } from "@/context/LanguageContext";
+import { toMoney } from "@/lib/utils";
 
 /**
  * ড্যাশবোর্ড ওভারভিউ ডাটা ও চার্ট ক্যালকুলেশন হুক (Dashboard Data Hook)
@@ -64,12 +65,15 @@ export function useDashboardData() {
     return () => window.removeEventListener("branchChanged", onBranchChanged);
   }, []);
 
-  const totalSales = Number(stats?.totalSalesRevenue ?? stats?.totalRevenue ?? 0);
-  const totalPaid = Number(stats?.totalPaidCollected ?? 0);
-  const totalDue = Number(stats?.totalDueAmount ?? stats?.totalDueBalance ?? 0);
-  const customerDue = Number(stats?.totalCustomerDue ?? 0);
-  const totalExpenses = Number(stats?.totalExpenses ?? 0);
-  const netProfit = Number(stats?.netProfit ?? 0);
+  const totalSales = toMoney(stats?.totalSalesRevenue ?? stats?.totalRevenue);
+  const totalPaid = toMoney(stats?.totalPaidCollected);
+  const customerDue = toMoney(
+    stats?.totalCustomerDue ?? stats?.totalDueAmount ?? stats?.totalDueBalance
+  );
+  // Map Dashboard "Total Due" directly to the backend's customer-khata aggregate field
+  const totalDue = customerDue;
+  const totalExpenses = toMoney(stats?.totalExpenses);
+  const netProfit = toMoney(stats?.netProfit);
 
   const totalItems = stats?.totalItemsCount ?? 0;
   const lowStock = stats?.lowStockCount ?? stats?.lowStockItems ?? 0;
@@ -121,7 +125,7 @@ export function useDashboardData() {
       const saleDateStr = (sale.createdAt || sale.date || "").split("T")[0];
       const targetDay = days.find((d) => d.fullDate === saleDateStr);
       if (targetDay) {
-        targetDay.amount += Number(sale.grandTotal || 0);
+        targetDay.amount = toMoney(targetDay.amount + toMoney(sale.grandTotal));
         targetDay.orders += 1;
       }
     });
@@ -130,7 +134,7 @@ export function useDashboardData() {
   }, [allSales, chartTimeframe, txt]);
 
   const totalPeriodSales = useMemo(
-    () => chartData.reduce((sum, d) => sum + d.amount, 0),
+    () => toMoney(chartData.reduce((sum, d) => sum + toMoney(d.amount), 0)),
     [chartData]
   );
 
@@ -153,16 +157,16 @@ export function useDashboardData() {
     let dueTotal = 0;
 
     sourceInvoices.forEach((inv) => {
-      const paid = Number(inv.paidAmount || 0);
-      const due = Number(inv.dueAmount || 0);
+      const paid = toMoney(inv.paidAmount);
+      const due = toMoney(inv.dueAmount);
       const method = (inv.paymentMethod || "CASH").toUpperCase();
 
       if (method === "CASH") {
-        cashTotal += paid;
+        cashTotal = toMoney(cashTotal + paid);
       } else {
-        digitalTotal += paid;
+        digitalTotal = toMoney(digitalTotal + paid);
       }
-      dueTotal += due;
+      dueTotal = toMoney(dueTotal + due);
     });
 
     if (cashTotal === 0 && digitalTotal === 0 && dueTotal === 0 && totalSales > 0) {
@@ -170,7 +174,7 @@ export function useDashboardData() {
       dueTotal = totalDue;
     }
 
-    const totalCalculated = cashTotal + digitalTotal + dueTotal;
+    const totalCalculated = toMoney(cashTotal + digitalTotal + dueTotal);
 
     return [
       {

@@ -7,6 +7,7 @@ export const API_BASE_URL =
 
 export const ApiEndpoints = {
   baseUrl: API_BASE_URL,
+  health: `${API_BASE_URL}/api/health`,
 
   // ===========================================================================
   // AUTHENTICATION ENDPOINTS

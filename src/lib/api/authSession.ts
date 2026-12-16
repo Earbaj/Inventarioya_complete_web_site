@@ -84,6 +84,13 @@ export function clearAuthStorage(): void {
 }
 
 /**
+ * Returns whether a login redirect is already in flight to prevent duplicate 401 redirects.
+ */
+export function isLoginRedirectInProgress(): boolean {
+  return isRedirectingToLogin;
+}
+
+/**
  * Redirects the browser to `/login?session=expired&redirect=...` once,
  * skipping unauthenticated auth routes to avoid redirect loops.
  */
@@ -92,30 +99,36 @@ export function redirectToLoginWithExpiry(): void {
 
   const currentPath = window.location.pathname || "/";
   const isAuthPage =
-    currentPath.includes("/login") ||
-    currentPath.includes("/register") ||
-    currentPath.includes("/forgot-password") ||
-    currentPath.includes("/reset-password");
+    currentPath === "/login" ||
+    currentPath.startsWith("/login/") ||
+    currentPath === "/register" ||
+    currentPath.startsWith("/register/") ||
+    currentPath === "/forgot-password" ||
+    currentPath.startsWith("/forgot-password/") ||
+    currentPath === "/reset-password" ||
+    currentPath.startsWith("/reset-password/");
 
   if (isAuthPage) return;
 
   isRedirectingToLogin = true;
-  window.location.href = `/login?session=expired&redirect=${encodeURIComponent(currentPath)}`;
+  window.location.replace(`/login?session=expired&redirect=${encodeURIComponent(currentPath)}`);
 
-  // Reset guard shortly after navigation in case navigation is prevented in test environments
+  // Keep guard active long enough for navigation to complete and reset in test environments
   setTimeout(() => {
     isRedirectingToLogin = false;
-  }, 2000);
+  }, 5000);
 }
 
 /**
- * Identifies public auth routes that should NOT trigger 401 refresh loops
- * or carry a stale Authorization header (`/login`, `/register`, `/refresh`, `/logout`).
+ * Identifies public auth & health routes that should NOT trigger 401 refresh loops
+ * or carry a stale Authorization header (`/login`, `/register`, `/refresh`, `/logout`, `/forgot-password`, `/reset-password`, `/health`).
  * Note: `/logout-all` and `/sessions` require Bearer auth and are NOT matched here.
  */
 export function isPublicAuthEndpoint(url?: string): boolean {
   if (!url) return false;
-  return /\/api\/auth\/(login|register|refresh|logout)(\?|$)/.test(url);
+  return /\/api\/(auth\/(login|register|refresh|logout|forgot-password|reset-password)|health)(\?|$)/.test(
+    url
+  );
 }
 
 /**

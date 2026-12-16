@@ -103,7 +103,7 @@ export function OverviewFinancialCards({
       <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-sm relative overflow-hidden group hover:border-slate-700 transition-colors">
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold text-slate-400">
-            {txt("সর্বমোট বকেয়া / বাকি", "Total Market Due")}
+            {txt("সর্বমোট কাস্টমার বাকি", "Total Due")}
           </span>
           <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 flex items-center justify-center">
             <Wallet className="w-4 h-4" />
@@ -114,7 +114,7 @@ export function OverviewFinancialCards({
             {formatCurrency(totalDue)}
           </p>
           <div className="mt-1 flex items-center justify-between text-[11px]">
-            <span className="text-slate-400">{txt("কাস্টমার বাকি", "Customer Due")}</span>
+            <span className="text-slate-400">{txt("কাস্টমার খাতা মোট", "Customer Khata")}</span>
             <Link
               href="/dashboard/customers"
               className="font-bold text-amber-300 hover:underline"

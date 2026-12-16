@@ -5,19 +5,64 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function round2(num: number | string | undefined | null): number {
-  const parsed = typeof num === "string" ? parseFloat(num) : Number(num);
-  if (isNaN(parsed)) return 0;
-  return Math.round((parsed + Number.EPSILON) * 100) / 100;
+export function toMoney(val: unknown): number {
+  if (val === null || val === undefined) return 0;
+  let num: number;
+  if (typeof val === "number") {
+    num = val;
+  } else if (typeof val === "string") {
+    const cleaned = val.trim().replace(/,/g, "");
+    if (!cleaned) return 0;
+    num = Number(cleaned);
+  } else {
+    num = Number(val);
+  }
+  if (!Number.isFinite(num) || Number.isNaN(num)) return 0;
+  const sign = num < 0 ? -1 : 1;
+  const rounded = (sign * Math.round((Math.abs(num) + Number.EPSILON) * 100)) / 100;
+  return Object.is(rounded, -0) ? 0 : rounded;
 }
 
-export function formatCurrency(amount: number | string | undefined | null, currency: string = "৳"): string {
-  const safeNum = round2(amount);
-  const hasDecimals = safeNum % 1 !== 0;
+export function round2(num: unknown): number {
+  return toMoney(num);
+}
+
+export function formatCurrency(val: unknown, currency: string = "৳"): string {
+  const safeNum = toMoney(val);
   return `${currency} ${safeNum.toLocaleString("en-US", {
-    minimumFractionDigits: hasDecimals ? 2 : 0,
+    minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+export function generateClientSaleId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export function isSafeImageUrl(url?: string): boolean {
+  if (!url || typeof url !== "string") return false;
+  const trimmed = url.trim().toLowerCase();
+  return (
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("data:image/")
+  );
 }
 
 export function formatDate(dateString?: string): string {

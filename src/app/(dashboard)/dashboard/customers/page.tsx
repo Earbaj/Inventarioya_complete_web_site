@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
-import { AIService, AuthService, CustomerService, PaymentService } from "@/lib/api/client";
+import { AIService, AuthService, CustomerService, DashboardService, PaymentService } from "@/lib/api/client";
 import { ChevronDown } from "lucide-react";
 import {
   Customer,
@@ -11,7 +11,7 @@ import {
   AICustomerCreditScore,
   CustomerPaymentHistoryItem,
 } from "@/types";
-import { formatCurrency, formatDate, downloadCsvFile, extractPersonName } from "@/lib/utils";
+import { formatCurrency, formatDate, downloadCsvFile, extractPersonName, toMoney } from "@/lib/utils";
 import {
   Users,
   Search,
@@ -114,6 +114,8 @@ export default function CustomersPage() {
   const [paymentNote, setPaymentNote] = useState<string>("");
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const paymentSubmittingRef = useRef(false);
+  const [serverTotalCustomerDue, setServerTotalCustomerDue] = useState<number | null>(null);
 
   // Payment Collection History Modal state (GET /api/payments)
   const [showPaymentHistoryModal, setShowPaymentHistoryModal] = useState(false);
@@ -165,6 +167,7 @@ export default function CustomersPage() {
   });
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const formSubmittingRef = useRef(false);
 
   // Ledger state
   const [ledgerEntries, setLedgerEntries] = useState<CustomerLedgerEntry[]>([]);
@@ -210,6 +213,21 @@ export default function CustomersPage() {
         setTotalPages(res.meta.totalPages || 1);
         setTotalCount(res.meta.total || (res.data ? res.data.length : 0));
       }
+
+      const metaDue = res.meta?.totalCustomerDue ?? res.summary?.totalCustomerDue ?? res.summary?.totalDue;
+      if (metaDue !== undefined && metaDue !== null) {
+        setServerTotalCustomerDue(toMoney(metaDue));
+      } else {
+        DashboardService.getStats({ throwOnError: true })
+          .then((stats) => {
+            if (stats?.totalCustomerDue !== undefined && stats?.totalCustomerDue !== null) {
+              setServerTotalCustomerDue(toMoney(stats.totalCustomerDue));
+            }
+          })
+          .catch(() => {
+            // Keep existing value if live stats fail
+          });
+      }
     } catch (err: any) {
       console.error("Failed to load customers", err);
     } finally {
@@ -230,13 +248,19 @@ export default function CustomersPage() {
 
   // Outstanding due calculation from closing balance
   const getDueAmount = (c: Customer): number => {
-    const closing = Number(c.closingBalance || 0);
-    if (closing < 0) return Math.abs(closing);
-    if (c.totalDue && Number(c.totalDue) > 0) return Number(c.totalDue);
+    const closing = toMoney(c.closingBalance);
+    if (closing < 0) return toMoney(Math.abs(closing));
+    if (c.totalDue && toMoney(c.totalDue) > 0) return toMoney(c.totalDue);
     return 0;
   };
 
-  const totalOutstandingDue = customers.reduce((sum, c) => sum + getDueAmount(c), 0);
+  const pageTotalOutstandingDue = toMoney(
+    customers.reduce((sum, c) => sum + getDueAmount(c), 0)
+  );
+  const totalOutstandingDue =
+    !searchQuery && totalPages > 1 && serverTotalCustomerDue !== null
+      ? serverTotalCustomerDue
+      : pageTotalOutstandingDue;
   const customersWithDue = customers.filter((c) => getDueAmount(c) > 0).length;
   const clearedCustomers = customers.filter((c) => getDueAmount(c) === 0).length;
 
@@ -269,11 +293,13 @@ export default function CustomersPage() {
   // Submit Create Customer
   const handleCreateCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (formSubmittingRef.current || formLoading) return;
     if (!formData.name.trim() || !formData.phone.trim()) {
       setFormError("Please enter both Customer Name and Phone Number.");
       return;
     }
 
+    formSubmittingRef.current = true;
     setFormLoading(true);
     setFormError(null);
 
@@ -282,7 +308,7 @@ export default function CustomersPage() {
         name: formData.name,
         phone: formData.phone,
         address: formData.address,
-        openingBalance: Number(formData.openingBalance || 0),
+        openingBalance: toMoney(formData.openingBalance),
       });
 
       setShowAddModal(false);
@@ -291,6 +317,7 @@ export default function CustomersPage() {
     } catch (err: any) {
       setFormError(err.message || "Failed to create customer. Please check your inputs.");
     } finally {
+      formSubmittingRef.current = false;
       setFormLoading(false);
     }
   };
@@ -298,12 +325,14 @@ export default function CustomersPage() {
   // Submit Update Customer
   const handleUpdateCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (formSubmittingRef.current || formLoading) return;
     if (!activeCustomer) return;
     if (!formData.name.trim() || !formData.phone.trim()) {
       setFormError("Please enter both Customer Name and Phone Number.");
       return;
     }
 
+    formSubmittingRef.current = true;
     setFormLoading(true);
     setFormError(null);
 
@@ -320,13 +349,16 @@ export default function CustomersPage() {
     } catch (err: any) {
       setFormError(err.message || "Failed to update customer.");
     } finally {
+      formSubmittingRef.current = false;
       setFormLoading(false);
     }
   };
 
   // Submit Soft Delete
   const handleDeleteCustomer = async () => {
+    if (formSubmittingRef.current || formLoading) return;
     if (!activeCustomer) return;
+    formSubmittingRef.current = true;
     setFormLoading(true);
     try {
       await CustomerService.deleteCustomer(activeCustomer.id);
@@ -336,6 +368,7 @@ export default function CustomersPage() {
     } catch (err: any) {
       showToast(err.message || "Failed to delete customer.", "error");
     } finally {
+      formSubmittingRef.current = false;
       setFormLoading(false);
     }
   };
@@ -390,13 +423,15 @@ export default function CustomersPage() {
   // Submit Payment Collection
   const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (paymentSubmittingRef.current || paymentLoading) return;
     if (!activeCustomer) return;
-    const numAmt = Number(paymentAmount);
+    const numAmt = toMoney(paymentAmount);
     if (!numAmt || numAmt <= 0) {
       setPaymentError(txt("দয়া করে সঠিক পেমেন্টের পরিমাণ লিখুন।", "Please enter a valid payment amount greater than 0."));
       return;
     }
 
+    paymentSubmittingRef.current = true;
     setPaymentLoading(true);
     setPaymentError(null);
 
@@ -408,10 +443,11 @@ export default function CustomersPage() {
       });
 
       setShowPaymentModal(false);
+      const formattedAmt = formatCurrency(numAmt);
       showToast(
         txt(
-          `${activeCustomer.name}-এর কাছ থেকে ৳${numAmt} পেমেন্ট সফলভাবে জমা হয়েছে! লেজার ও ব্যালেন্স আপডেট করা হয়েছে।`,
-          `Successfully collected payment of ৳${numAmt} from ${activeCustomer.name}! Customer ledger and balance updated.`
+          `${activeCustomer.name}-এর কাছ থেকে ${formattedAmt} পেমেন্ট সফলভাবে জমা হয়েছে! লেজার ও ব্যালেন্স আপডেট করা হয়েছে।`,
+          `Successfully collected payment of ${formattedAmt} from ${activeCustomer.name}! Customer ledger and balance updated.`
         )
       );
 
@@ -425,6 +461,7 @@ export default function CustomersPage() {
     } catch (err: any) {
       setPaymentError(err.message || txt("পেমেন্ট সম্পন্ন করতে সমস্যা হয়েছে।", "Failed to process customer payment."));
     } finally {
+      paymentSubmittingRef.current = false;
       setPaymentLoading(false);
     }
   };
@@ -629,20 +666,24 @@ export default function CustomersPage() {
     }
 
     // 3. Purchases (Debits) in the period
-    const totalPurchases = periodEntries.reduce((sum, e) => {
-      const amt = Number(e.amount || 0);
-      if (e.type === "sale" || amt < 0) return sum + Math.abs(amt);
-      return sum;
-    }, 0);
+    const totalPurchases = toMoney(
+      periodEntries.reduce((sum, e) => {
+        const amt = toMoney(e.amount);
+        if (e.type === "sale" || amt < 0) return sum + Math.abs(amt);
+        return sum;
+      }, 0)
+    );
 
     // 4. Payments and Returns (Credits) in the period
-    const totalPaid = periodEntries.reduce((sum, e) => {
-      const amt = Number(e.amount || 0);
-      if (e.type === "return" || e.type === "payment" || (amt > 0 && e.type !== "opening")) {
-        return sum + amt;
-      }
-      return sum;
-    }, 0);
+    const totalPaid = toMoney(
+      periodEntries.reduce((sum, e) => {
+        const amt = toMoney(e.amount);
+        if (e.type === "return" || e.type === "payment" || (amt > 0 && e.type !== "opening")) {
+          return sum + amt;
+        }
+        return sum;
+      }, 0)
+    );
 
     // 5. Net Outstanding Due at the end of the period
     let outstandingDue = 0;
@@ -650,13 +691,13 @@ export default function CustomersPage() {
       if (periodEntries.length > 0) {
         const lastEntry = periodEntries[periodEntries.length - 1];
         if (lastEntry.newBalance !== undefined && lastEntry.newBalance !== null && lastEntry.newBalance !== "") {
-          const bal = Number(lastEntry.newBalance);
-          outstandingDue = bal < 0 ? Math.abs(bal) : (bal > 0 ? bal : 0);
+          const bal = toMoney(lastEntry.newBalance);
+          outstandingDue = bal < 0 ? toMoney(Math.abs(bal)) : (bal > 0 ? bal : 0);
         } else {
-          outstandingDue = Math.max(0, periodOpening + totalPurchases - totalPaid);
+          outstandingDue = toMoney(Math.max(0, periodOpening + totalPurchases - totalPaid));
         }
       } else {
-        outstandingDue = periodOpening;
+        outstandingDue = toMoney(periodOpening);
       }
     } else {
       outstandingDue = getDueAmount(cust);
@@ -1343,15 +1384,16 @@ export default function CustomersPage() {
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
                 <button
                   type="button"
+                  disabled={formLoading}
                   onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold rounded-xl transition-colors"
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-slate-300 font-semibold rounded-xl transition-colors"
                 >
                   {txt("বাতিল", "Cancel")}
                 </button>
                 <button
                   type="submit"
                   disabled={formLoading}
-                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold rounded-xl transition-colors shadow-sm"
+                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-xl transition-colors shadow-sm"
                 >
                   {formLoading ? txt("সংরক্ষণ হচ্ছে...", "Creating...") : txt("কাস্টমার সংরক্ষণ করুন", "Save Customer")}
                 </button>
@@ -1432,15 +1474,16 @@ export default function CustomersPage() {
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
                 <button
                   type="button"
+                  disabled={formLoading}
                   onClick={() => setShowEditModal(false)}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold rounded-xl transition-colors"
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-slate-300 font-semibold rounded-xl transition-colors"
                 >
                   {txt("বাতিল", "Cancel")}
                 </button>
                 <button
                   type="submit"
                   disabled={formLoading}
-                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold rounded-xl transition-colors shadow-sm"
+                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-xl transition-colors shadow-sm"
                 >
                   {formLoading ? txt("আপডেট হচ্ছে...", "Updating...") : txt("আপডেট করুন", "Save Changes")}
                 </button>
@@ -1478,15 +1521,18 @@ export default function CustomersPage() {
 
             <div className="flex items-center justify-end gap-2">
               <button
+                type="button"
+                disabled={formLoading}
                 onClick={() => setShowDeleteModal(false)}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold rounded-xl transition-colors"
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-slate-300 text-xs font-semibold rounded-xl transition-colors"
               >
                 {txt("বাতিল", "Cancel")}
               </button>
               <button
+                type="button"
                 onClick={handleDeleteCustomer}
                 disabled={formLoading}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition-colors"
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl transition-colors"
               >
                 {formLoading ? txt("মুছে ফেলা হচ্ছে...", "Deleting...") : txt("ট্র্যাশে পাঠান", "Move to Trash")}
               </button>
@@ -1987,15 +2033,16 @@ export default function CustomersPage() {
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-800 mt-2">
                 <button
                   type="button"
+                  disabled={paymentLoading}
                   onClick={() => setShowPaymentModal(false)}
-                  className="px-4 py-2.5 bg-transparent hover:bg-slate-800 text-slate-300 text-xs font-semibold rounded-xl border border-slate-800 transition-colors"
+                  className="px-4 py-2.5 bg-transparent hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-slate-300 text-xs font-semibold rounded-xl border border-slate-800 transition-colors cursor-pointer"
                 >
                   {txt("বাতিল", "Cancel")}
                 </button>
                 <button
                   type="submit"
-                  disabled={paymentLoading || !paymentAmount}
-                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold rounded-xl flex items-center gap-2 transition-colors"
+                  disabled={paymentLoading || !paymentAmount || toMoney(paymentAmount) <= 0}
+                  className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   {paymentLoading ? (
                     <>

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { Invoice, Branch } from "@/types";
+import { toMoney } from "@/lib/utils";
 
 export interface UseSalesFiltersParams {
   invoices: Invoice[];
@@ -99,17 +100,17 @@ export function useSalesFilters({
 
   // মোট রেভিনিউ, পেইড ও বাকি হিসাব
   const totalSalesRevenue = useMemo(
-    () => filteredInvoices.reduce((sum, inv) => sum + Number(inv.grandTotal || 0), 0),
+    () => toMoney(filteredInvoices.reduce((sum, inv) => sum + toMoney(inv.grandTotal), 0)),
     [filteredInvoices]
   );
 
   const totalPaidAmount = useMemo(
-    () => filteredInvoices.reduce((sum, inv) => sum + Number(inv.paidAmount || 0), 0),
+    () => toMoney(filteredInvoices.reduce((sum, inv) => sum + toMoney(inv.paidAmount), 0)),
     [filteredInvoices]
   );
 
   const totalDueAmount = useMemo(
-    () => filteredInvoices.reduce((sum, inv) => sum + Number(inv.dueAmount || 0), 0),
+    () => toMoney(filteredInvoices.reduce((sum, inv) => sum + toMoney(inv.dueAmount), 0)),
     [filteredInvoices]
   );
 

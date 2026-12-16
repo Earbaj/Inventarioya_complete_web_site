@@ -8,11 +8,13 @@ import {
   saveAuthSession,
   clearAuthStorage,
   redirectToLoginWithExpiry,
+  isLoginRedirectInProgress,
   isPublicAuthEndpoint,
   getDeviceMetadata,
   getAuthHeaderFromConfig,
   setAuthHeaderOnConfig,
 } from "./authSession";
+import { toMoney, generateClientSaleId } from "@/lib/utils";
 import {
   AuthResponse,
   RefreshTokenResponse,
@@ -67,7 +69,7 @@ async function performTokenRefresh(): Promise<string> {
     ApiEndpoints.refresh,
     { refreshToken: currentRefreshToken },
     {
-      timeout: 20000,
+      timeout: 90000,
       headers: { "Content-Type": "application/json" },
     }
   );
@@ -138,19 +140,60 @@ function notifyLogListeners() {
   logListeners.forEach((fn) => fn([...apiLogs]));
 }
 
-// Create Axios Instance
+// Track requests exceeding 3s to surface a non-blocking Render cold-start wakeup notice
+const COLD_START_THRESHOLD_MS = 3000;
+const activeSlowRequestIds = new Set<string>();
+const slowRequestListeners: ((isWakingUp: boolean) => void)[] = [];
+let slowReqSeq = 0;
+
+function notifySlowRequestListeners() {
+  const isWakingUp = activeSlowRequestIds.size > 0;
+  slowRequestListeners.forEach((fn) => fn(isWakingUp));
+}
+
+export function subscribeToColdStartBanner(listener: (isWakingUp: boolean) => void) {
+  slowRequestListeners.push(listener);
+  listener(activeSlowRequestIds.size > 0);
+  return () => {
+    const idx = slowRequestListeners.indexOf(listener);
+    if (idx !== -1) slowRequestListeners.splice(idx, 1);
+  };
+}
+
+function clearSlowRequestTimer(config?: any) {
+  if (!config) return;
+  if (config.__slowTimer) {
+    clearTimeout(config.__slowTimer);
+    config.__slowTimer = undefined;
+  }
+  if (config.__reqId && activeSlowRequestIds.delete(config.__reqId)) {
+    notifySlowRequestListeners();
+  }
+}
+
+// Create Axios Instance with 90s timeout to survive Render free-tier cold starts
 export const apiClient: AxiosInstance = axios.create({
   baseURL: ApiEndpoints.baseUrl,
-  timeout: 20000,
+  timeout: 90000,
   headers: {
     "Content-Type": "application/json",
   },
 });
 
-// Request Interceptor: Attach Bearer token (skip public auth routes) & Log Request
+// Request Interceptor: Attach Bearer token (skip public auth routes), cold-start tracker & Log Request
 apiClient.interceptors.request.use(
   (config) => {
-    (config as any).__startTime = Date.now();
+    const reqConfig = config as any;
+    reqConfig.__startTime = Date.now();
+    if (typeof window !== "undefined" && !reqConfig.__silentHealthCheck) {
+      const reqId = `req_${++slowReqSeq}`;
+      reqConfig.__reqId = reqId;
+      reqConfig.__slowTimer = setTimeout(() => {
+        activeSlowRequestIds.add(reqId);
+        notifySlowRequestListeners();
+      }, COLD_START_THRESHOLD_MS);
+    }
+
     if (typeof window !== "undefined" && !isPublicAuthEndpoint(config.url)) {
       const token = getStoredAccessToken();
       if (token) {
@@ -173,6 +216,7 @@ apiClient.interceptors.request.use(
     return config;
   },
   (error) => {
+    clearSlowRequestTimer(error?.config);
     console.error("%c[API REQUEST SETUP ERROR]", "background: #ef4444; color: white; font-weight: bold; padding: 2px 8px; border-radius: 4px;", error);
     return Promise.reject(error);
   }
@@ -181,6 +225,7 @@ apiClient.interceptors.request.use(
 // Response Interceptor: Log Response & notify listeners
 apiClient.interceptors.response.use(
   (response) => {
+    clearSlowRequestTimer(response.config);
     const durationMs = Date.now() - ((response.config as any).__startTime || Date.now());
 
     console.log(
@@ -207,6 +252,7 @@ apiClient.interceptors.response.use(
     return response;
   },
   async (error) => {
+    clearSlowRequestTimer(error?.config);
     const durationMs = Date.now() - ((error.config as any)?.__startTime || Date.now());
 
     console.error(
@@ -248,6 +294,10 @@ apiClient.interceptors.response.use(
       !isPublicAuthEndpoint(originalRequest.url) &&
       typeof window !== "undefined"
     ) {
+      if (isLoginRedirectInProgress()) {
+        return Promise.reject(error);
+      }
+
       // Already retried once with refreshed token -> unrecoverable, clear & redirect
       if (originalRequest._retry) {
         clearAuthStorage();
@@ -295,6 +345,7 @@ apiClient.interceptors.response.use(
           refreshStatus === 401 ||
           refreshStatus === 403 ||
           refreshStatus === 400 ||
+          refreshStatus === 404 ||
           refreshMsg === "NO_REFRESH_TOKEN" ||
           refreshMsg === "INVALID_REFRESH_RESPONSE"
         ) {
@@ -330,6 +381,7 @@ const mockUser: User = {
     canExportExcel: true,
     canEditCustomers: true,
     canViewBuyPrice: true,
+    canOverridePrice: true,
   },
 };
 
@@ -796,8 +848,28 @@ export const AuthService = {
   },
 };
 
+let lastHealthPingAt = 0;
+
+export const SystemService = {
+  /**
+   * Silently pings GET /api/health to wake the Render backend early on mount.
+   * Throttled to once every 30s and bypasses auth interceptors & cold-start banner.
+   */
+  async pingHealth(): Promise<void> {
+    if (typeof window === "undefined") return;
+    const now = Date.now();
+    if (now - lastHealthPingAt < 30000) return;
+    lastHealthPingAt = now;
+    try {
+      await axios.get(ApiEndpoints.health, { timeout: 90000 });
+    } catch {
+      // Silent background wakeup; never surface errors or trigger 401 redirects
+    }
+  },
+};
+
 export const DashboardService = {
-  async getStats(params?: { branchId?: string }): Promise<DashboardStats> {
+  async getStats(params?: { branchId?: string; throwOnError?: boolean }): Promise<DashboardStats> {
     try {
       const queryParams: any = {};
       if (params?.branchId && params.branchId !== "ALL" && params.branchId !== "br_001" && params.branchId !== "main") {
@@ -805,7 +877,10 @@ export const DashboardService = {
       }
       const res = await apiClient.get(ApiEndpoints.dashboardStats, { params: queryParams });
       return res.data?.data || res.data;
-    } catch {
+    } catch (err) {
+      if (params?.throwOnError) {
+        throw err;
+      }
       return {
         totalSalesRevenue: "0.00",
         totalPaidCollected: "0.00",
@@ -874,11 +949,11 @@ export function normalizeInvoice(data: any): Invoice {
   if (!data) return {} as Invoice;
 
   const items: InvoiceItem[] = (data.items || []).map((i: any) => {
-    const qty = Number(i.quantity || 1);
-    const unitPrice = Number(i.unitPrice ?? i.price ?? i.sellingPrice ?? 0);
-    const discount = Number(i.discount ?? 0);
-    const lineTotal = Number(
-      i.totalPrice ?? i.total ?? (qty * unitPrice - discount)
+    const qty = toMoney(i.quantity || 1);
+    const unitPrice = toMoney(i.unitPrice ?? i.price ?? i.sellingPrice ?? 0);
+    const discount = toMoney(i.discount ?? 0);
+    const lineTotal = toMoney(
+      i.totalPrice ?? i.total ?? Math.max(0, qty * unitPrice - discount)
     );
     const name = i.name || i.productName || "Item";
     const pId = i.itemId || i.productId || i.id || "";
@@ -898,12 +973,12 @@ export function normalizeInvoice(data: any): Invoice {
     };
   });
 
-  const subtotal = Number(data.subtotal ?? data.originalSubtotal ?? 0);
-  const discount = Number(data.discount ?? 0);
-  const tax = Number(data.tax ?? 0);
-  const grandTotal = Number(data.grandTotal ?? data.netGrandTotal ?? data.netTotal ?? (subtotal - discount + tax));
-  const paidAmount = Number(data.paidAmount ?? 0);
-  const dueAmount = Number(data.dueAmount ?? Math.max(0, grandTotal - paidAmount));
+  const subtotal = toMoney(data.subtotal ?? data.originalSubtotal ?? 0);
+  const discount = toMoney(data.discount ?? 0);
+  const tax = toMoney(data.tax ?? 0);
+  const grandTotal = toMoney(data.grandTotal ?? data.netGrandTotal ?? data.netTotal ?? Math.max(0, subtotal - discount + tax));
+  const paidAmount = toMoney(data.paidAmount ?? 0);
+  const dueAmount = toMoney(data.dueAmount ?? Math.max(0, grandTotal - paidAmount));
   const rawStatus = String(data.paymentStatus || data.status || "").toUpperCase();
   const status: "PAID" | "PARTIAL" | "DUE" | "REFUNDED" =
     rawStatus === "PAID"
@@ -1028,29 +1103,35 @@ export const SalesService = {
 
   async createSale(saleData: any): Promise<Invoice> {
     try {
+      const clientSaleId: string = saleData.clientSaleId || generateClientSaleId();
       const formattedItems = (saleData.items || []).map((item: any) => ({
         itemId: item.itemId || item.productId || item.id,
         name: item.name || item.productName || "Item",
-        quantity: Number(item.quantity || 1),
-        unitPrice: Number(item.unitPrice ?? item.price ?? item.sellingPrice ?? 0),
+        quantity: toMoney(item.quantity || 1),
+        unitPrice: toMoney(item.unitPrice ?? item.price ?? item.sellingPrice ?? 0),
       }));
 
       const payload = {
+        clientSaleId,
         customerId: saleData.customerId || "walk-in",
         customerName: saleData.customerName || "Walk-in Customer",
         customerPhone: saleData.customerPhone || "",
         items: formattedItems,
-        subtotal: Number(saleData.subtotal || 0),
-        discount: Number(saleData.discount || 0),
-        tax: Number(saleData.tax || 0),
-        grandTotal: Number(saleData.grandTotal || 0),
-        paidAmount: Number(saleData.paidAmount || 0),
-        dueAmount: Number(saleData.dueAmount || 0),
+        subtotal: toMoney(saleData.subtotal),
+        discount: toMoney(saleData.discount),
+        tax: toMoney(saleData.tax),
+        grandTotal: toMoney(saleData.grandTotal),
+        paidAmount: toMoney(saleData.paidAmount),
+        dueAmount: toMoney(saleData.dueAmount),
         paymentMethod: saleData.paymentMethod || "CASH",
         cashierName: saleData.cashierName || "Active Cashier",
       };
 
-      const res = await apiClient.post(ApiEndpoints.sales, payload);
+      const res = await apiClient.post(ApiEndpoints.sales, payload, {
+        headers: {
+          "Idempotency-Key": clientSaleId,
+        },
+      });
       const data = res.data;
       return normalizeInvoice({ ...payload, ...data });
     } catch (error: any) {
@@ -1099,10 +1180,17 @@ export const ReturnsService = {
         returnedItems: (data.returnedItems || []).map((it: any) => ({
           itemId: it.itemId,
           name: it.name,
-          quantity: Number(it.quantity || 1),
+          quantity: toMoney(it.quantity || 1),
           refundAmountPerUnit: it.refundAmountPerUnit,
+          refundAmount: it.refundAmount,
         })),
-        totalRefund: data.totalRefund,
+        totalRefund: toMoney(data.totalRefund ?? data.totalRefundAmount),
+        totalRefundAmount: toMoney(data.totalRefundAmount ?? data.totalRefund),
+        dueReduced: data.dueReduced ?? data.dueAdjusted,
+        dueAdjusted: data.dueAdjusted ?? data.dueReduced,
+        cashRefund: data.cashRefund ?? data.cashPayout,
+        cashPayout: data.cashPayout ?? data.cashRefund,
+        remainingDue: data.remainingDue,
         refundMethod: data.refundMethod || payload.refundMethod || "cash",
         date: data.date || new Date().toISOString(),
         processedBy: data.processedBy,
@@ -1143,10 +1231,17 @@ export const ReturnsService = {
           returnedItems: (r.returnedItems || []).map((it: any) => ({
             itemId: it.itemId,
             name: it.name,
-            quantity: Number(it.quantity || 1),
+            quantity: toMoney(it.quantity || 1),
             refundAmountPerUnit: it.refundAmountPerUnit,
+            refundAmount: it.refundAmount,
           })),
-          totalRefund: r.totalRefund,
+          totalRefund: toMoney(r.totalRefund ?? r.totalRefundAmount),
+          totalRefundAmount: toMoney(r.totalRefundAmount ?? r.totalRefund),
+          dueReduced: r.dueReduced ?? r.dueAdjusted,
+          dueAdjusted: r.dueAdjusted ?? r.dueReduced,
+          cashRefund: r.cashRefund ?? r.cashPayout,
+          cashPayout: r.cashPayout ?? r.cashRefund,
+          remainingDue: r.remainingDue,
           refundMethod: r.refundMethod || "cash",
           date: r.date || r.createdAt || new Date().toISOString(),
           processedBy: r.processedBy,
@@ -1618,7 +1713,7 @@ export const PaymentService = {
     try {
       const res = await apiClient.post(ApiEndpoints.customerPayments, {
         customerId: payload.customerId,
-        amount: Number(payload.amount),
+        amount: toMoney(payload.amount),
         paymentMethod: payload.paymentMethod.toLowerCase(),
       });
       return res.data?.data || res.data;
@@ -1887,6 +1982,7 @@ function formatStaff(raw: any): StaffMember {
     canEditCustomers: false,
     canProcessReturn: false,
     canExportExcel: false,
+    canOverridePrice: false,
   };
 
   if (raw.permissions && typeof raw.permissions === "object" && !Array.isArray(raw.permissions)) {
@@ -1895,6 +1991,7 @@ function formatStaff(raw: any): StaffMember {
       canEditCustomers: Boolean(raw.permissions.canEditCustomers),
       canProcessReturn: Boolean(raw.permissions.canProcessReturn),
       canExportExcel: Boolean(raw.permissions.canExportExcel),
+      canOverridePrice: Boolean(raw.permissions.canOverridePrice),
       ...raw.permissions,
     };
     permsList = Object.keys(permsObj).filter((k) => permsObj[k]);
@@ -1909,8 +2006,15 @@ function formatStaff(raw: any): StaffMember {
       canEditCustomers: true,
       canProcessReturn: true,
       canExportExcel: true,
+      canOverridePrice: true,
     };
-    permsList = ["canViewBuyPrice", "canEditCustomers", "canProcessReturn", "canExportExcel"];
+    permsList = [
+      "canViewBuyPrice",
+      "canEditCustomers",
+      "canProcessReturn",
+      "canExportExcel",
+      "canOverridePrice",
+    ];
   }
 
   return {

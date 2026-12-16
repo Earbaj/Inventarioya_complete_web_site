@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Invoice } from "@/types";
+import { toMoney, isSafeImageUrl } from "@/lib/utils";
 
 export interface StandardA4InvoiceProps {
   activeInv: Invoice;
@@ -23,8 +24,7 @@ export interface StandardA4InvoiceProps {
  * e.g., "TK 1,944.00"
  */
 function formatTk(amount: number | string | undefined | null): string {
-  const num = Number(amount || 0);
-  if (isNaN(num)) return "TK 0.00";
+  const num = toMoney(amount);
   return `TK ${num.toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -77,10 +77,10 @@ export function StandardA4Invoice({
   const customerName = activeInv.customerName || "Walk-in Customer";
   const customerPhone = activeInv.customerPhone || "N/A";
 
-  const subtotalVal = Number(activeInv.subtotal || activeInv.originalSubtotal || 0);
-  const discountNum = Number(discountVal || activeInv.discount || 0);
-  const totalAmountVal = Number(
-    activeInv.grandTotal || (activeInv as any).total || subtotalVal - discountNum
+  const subtotalVal = toMoney(activeInv.subtotal || activeInv.originalSubtotal);
+  const discountNum = toMoney(discountVal || activeInv.discount);
+  const totalAmountVal = toMoney(
+    activeInv.grandTotal ?? (activeInv as any).total ?? Math.max(0, subtotalVal - discountNum)
   );
 
   return (
@@ -91,7 +91,7 @@ export function StandardA4Invoice({
       <div>
         {/* ১. হেডার সেকশন (সেন্টারড শপ বিবরণী) */}
         <div className="text-center pb-3">
-          {logoUrl && (
+          {logoUrl && isSafeImageUrl(logoUrl) && (
             <div className="flex justify-center mb-2 print:mb-1">
               <img
                 src={logoUrl}
@@ -168,9 +168,9 @@ export function StandardA4Invoice({
             <tbody className="text-slate-900 divide-y divide-slate-200">
               {(activeInv.items || []).map((it, idx) => {
                 const desc = it.name || it.productName || (it as any).description || "Item";
-                const unitRate = Number(it.unitPrice ?? it.price ?? 0);
-                const lineTotal = Number(
-                  it.totalPrice ?? it.total ?? unitRate * Number(it.quantity || 0)
+                const unitRate = toMoney(it.unitPrice ?? it.price);
+                const lineTotal = toMoney(
+                  it.totalPrice ?? it.total ?? unitRate * toMoney(it.quantity)
                 );
 
                 return (

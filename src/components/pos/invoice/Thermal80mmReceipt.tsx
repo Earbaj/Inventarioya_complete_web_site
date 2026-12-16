@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Invoice } from "@/types";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency, formatDate, toMoney, isSafeImageUrl } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
 
 export interface Thermal80mmReceiptProps {
@@ -42,7 +42,7 @@ export function Thermal80mmReceipt({
       >
         {/* 1. Receipt Header */}
         <div className="text-center pb-3 border-b border-dashed border-slate-400">
-          {logoUrl && (
+          {logoUrl && isSafeImageUrl(logoUrl) && (
             <img
               src={logoUrl}
               alt={shopName}
@@ -118,7 +118,7 @@ export function Thermal80mmReceipt({
                     {formatCurrency(
                       item.totalPrice ??
                         item.total ??
-                        Number(item.unitPrice ?? item.price ?? 0) * item.quantity
+                        toMoney(item.unitPrice ?? item.price) * toMoney(item.quantity)
                     )}
                   </td>
                 </tr>
@@ -150,7 +150,7 @@ export function Thermal80mmReceipt({
             <span>{txt(`জমা (${activeInv.paymentMethod || "CASH"}):`, `Paid (${activeInv.paymentMethod || "CASH"}):`)}</span>
             <span>{formatCurrency(activeInv.paidAmount)}</span>
           </div>
-          {Number(activeInv.dueAmount) > 0 && (
+          {toMoney(activeInv.dueAmount) > 0 && (
             <div className="flex justify-between text-rose-600 font-bold">
               <span>{txt("বকেয়া বাকি:", "Due Balance:")}</span>
               <span>{formatCurrency(activeInv.dueAmount)}</span>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { InventoryService, AuthService } from "@/lib/api/client";
 import { ProductItem } from "@/types";
@@ -50,6 +50,7 @@ export default function InventoryPage() {
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(null);
   const [deletingProduct, setDeletingProduct] = useState<ProductItem | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   // নতুন পণ্য ফর্ম স্টেট
@@ -86,6 +87,8 @@ export default function InventoryPage() {
   // নতুন পণ্য তৈরি হ্যান্ডলার
   const handleAddProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSubmitting) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     setActionError(null);
     try {
@@ -106,6 +109,7 @@ export default function InventoryPage() {
       console.error("Failed to create product", err);
       setActionError(err.message || "Failed to create product");
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -113,7 +117,8 @@ export default function InventoryPage() {
   // পণ্য তথ্য আপডেট হ্যান্ডলার
   const handleUpdateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingProduct) return;
+    if (isSubmittingRef.current || isSubmitting || !editingProduct) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     setActionError(null);
     try {
@@ -124,13 +129,15 @@ export default function InventoryPage() {
       console.error("Failed to update product", err);
       setActionError(err.message || "Failed to update product");
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   // পণ্য মুছে ফেলা হ্যান্ডলার
   const handleDeleteProduct = async () => {
-    if (!deletingProduct) return;
+    if (isSubmittingRef.current || isSubmitting || !deletingProduct) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     setActionError(null);
     try {
@@ -141,6 +148,7 @@ export default function InventoryPage() {
       console.error("Failed to delete product", err);
       setActionError(err.message || "Failed to delete product");
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -148,8 +156,10 @@ export default function InventoryPage() {
   // CSV বাল্ক ইমপোর্ট হ্যান্ডলার
   const handleImportCsv = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedFile) return;
+    if (isSubmittingRef.current || isSubmitting || !selectedFile) return;
 
+    isSubmittingRef.current = true;
+    setIsSubmitting(true);
     setImportStatus("Importing CSV inventory records...");
     try {
       const formData = new FormData();
@@ -165,6 +175,9 @@ export default function InventoryPage() {
     } catch (err) {
       console.error("CSV import error", err);
       setImportStatus("Failed to process CSV file.");
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -288,6 +301,7 @@ export default function InventoryPage() {
         setSelectedFile={setSelectedFile}
         importStatus={importStatus}
         canViewBuyPrice={canViewBuyPrice}
+        isSubmitting={isSubmitting}
         onImportCsv={handleImportCsv}
       />
     </div>

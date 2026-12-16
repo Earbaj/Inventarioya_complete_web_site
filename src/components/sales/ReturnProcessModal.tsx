@@ -1,20 +1,20 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef } from "react";
 import { Invoice, InvoiceItem, ProcessReturnPayload, ReturnRecord } from "@/types";
 import { ReturnsService } from "@/lib/api/client";
-import { formatCurrency, round2, formatDate } from "@/lib/utils";
+import { formatCurrency, toMoney, formatDate } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
 import {
   RotateCcw,
   X,
   AlertCircle,
   CheckCircle2,
-  Package,
   Wallet,
-  ArrowRight,
   Loader2,
   Info,
+  Lock,
+  User,
 } from "lucide-react";
 
 interface ReturnProcessModalProps {
@@ -36,33 +36,101 @@ export function ReturnProcessModal({
   const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
   const [refundMethod, setRefundMethod] = useState<"cash" | "due_adjust" | "bkash" | "nagad">("cash");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [completedReturn, setCompletedReturn] = useState<ReturnRecord | null>(null);
 
-  if (!isOpen) return null;
+  const isWalkInInvoice = !invoice.customerId || invoice.customerId === "walk-in";
 
-  // Helper to get effective unit price paid per item (accounting for item discounts)
+  // Helper to get effective unit price paid per item (accounting for item-level discounts)
   const getEffectiveUnitPrice = (item: InvoiceItem): number => {
-    const unitPrice = Number(item.unitPrice ?? item.price ?? 0);
-    const discount = Number(item.discount ?? 0);
-    const qty = Number(item.quantity || 1);
+    const unitPrice = toMoney(item.unitPrice ?? item.price);
+    const discount = toMoney(item.discount);
+    const qty = toMoney(item.quantity || 1);
     if (item.discountType === "percent" || item.discountType === "percentage") {
-      const factor = (100 - discount) / 100;
-      return round2(unitPrice * factor);
-    } else {
-      const discountPerUnit = qty > 0 ? discount / qty : 0;
-      return round2(unitPrice - discountPerUnit);
+      const factor = Math.max(0, 100 - discount) / 100;
+      return toMoney(unitPrice * factor);
     }
+    const discountPerUnit = qty > 0 ? discount / qty : 0;
+    return toMoney(Math.max(0, unitPrice - discountPerUnit));
   };
 
   const getItemId = (item: InvoiceItem, index: number): string => {
     return item.itemId || item.productId || (item as any).id || String(index);
   };
 
+  const itemsNetSum = useMemo(() => {
+    return toMoney(
+      (invoice.items || []).reduce(
+        (sum, it) => sum + toMoney(getEffectiveUnitPrice(it) * toMoney(it.quantity)),
+        0
+      )
+    );
+  }, [invoice.items]);
+
+  const baseSubtotal = useMemo(() => {
+    const sub = toMoney(invoice.originalSubtotal ?? invoice.subtotal);
+    return sub > 0 ? sub : itemsNetSum;
+  }, [invoice.originalSubtotal, invoice.subtotal, itemsNetSum]);
+
+  const invoiceDiscount = useMemo(() => toMoney(invoice.discount), [invoice.discount]);
+
+  const discountFactor = useMemo(() => {
+    if (baseSubtotal <= 0) return 1;
+    return Math.max(0, (baseSubtotal - invoiceDiscount) / baseSubtotal);
+  }, [baseSubtotal, invoiceDiscount]);
+
+  // Calculations for current return selection (including proportional invoice-level discount)
+  const {
+    grossReturnSubtotal,
+    proportionalDiscount,
+    totalRefundAmount,
+    totalReturnCount,
+    selectedItemsList,
+  } = useMemo(() => {
+    let gross = 0;
+    let count = 0;
+    const list: { itemId: string; name: string; quantity: number; unitPrice: number; lineRefund: number }[] = [];
+
+    (invoice.items || []).forEach((item, idx) => {
+      const id = getItemId(item, idx);
+      const returnQty = toMoney(returnQuantities[id] || 0);
+      if (returnQty > 0) {
+        const effPrice = getEffectiveUnitPrice(item);
+        const grossLine = toMoney(effPrice * returnQty);
+        gross = toMoney(gross + grossLine);
+        count = toMoney(count + returnQty);
+        list.push({
+          itemId: id,
+          name: item.name || item.productName || "Product",
+          quantity: returnQty,
+          unitPrice: effPrice,
+          lineRefund: toMoney(grossLine * discountFactor),
+        });
+      }
+    });
+
+    const propDiscount =
+      baseSubtotal > 0 && invoiceDiscount > 0
+        ? toMoney((gross / baseSubtotal) * invoiceDiscount)
+        : 0;
+    const netRefund = toMoney(Math.max(0, gross - propDiscount));
+
+    return {
+      grossReturnSubtotal: gross,
+      proportionalDiscount: propDiscount,
+      totalRefundAmount: netRefund,
+      totalReturnCount: count,
+      selectedItemsList: list,
+    };
+  }, [invoice.items, returnQuantities, baseSubtotal, invoiceDiscount, discountFactor]);
+
+  if (!isOpen) return null;
+
   // Handle quantity changes
   const handleQuantityChange = (itemId: string, maxQty: number, valStr: string) => {
     const parsed = valStr === "" ? 0 : parseFloat(valStr);
-    const safeQty = isNaN(parsed) ? 0 : Math.min(maxQty, Math.max(0, parsed));
+    const safeQty = isNaN(parsed) ? 0 : toMoney(Math.min(maxQty, Math.max(0, parsed)));
     setReturnQuantities((prev) => ({
       ...prev,
       [itemId]: safeQty,
@@ -84,58 +152,36 @@ export function ReturnProcessModal({
     setReturnQuantities({});
   };
 
-  // Calculations for current return selection
-  const { totalRefundAmount, totalReturnCount, selectedItemsList } = useMemo(() => {
-    let refund = 0;
-    let count = 0;
-    const list: { itemId: string; name: string; quantity: number; unitPrice: number; lineRefund: number }[] = [];
-
-    invoice.items.forEach((item, idx) => {
-      const id = getItemId(item, idx);
-      const returnQty = returnQuantities[id] || 0;
-      if (returnQty > 0) {
-        const effPrice = getEffectiveUnitPrice(item);
-        const lineRefund = round2(effPrice * returnQty);
-        refund = round2(refund + lineRefund);
-        count += returnQty;
-        list.push({
-          itemId: id,
-          name: item.name || item.productName || "Product",
-          quantity: returnQty,
-          unitPrice: effPrice,
-          lineRefund,
-        });
-      }
-    });
-
-    return {
-      totalRefundAmount: refund,
-      totalReturnCount: count,
-      selectedItemsList: list,
-    };
-  }, [invoice.items, returnQuantities]);
-
-  const newInvoiceGrandTotal = round2(Math.max(0, Number(invoice.grandTotal || 0) - totalRefundAmount));
+  // Due-first refund accounting breakdown
+  const currentDueAmount = toMoney(invoice.dueAmount);
+  const dueReduction = toMoney(Math.min(totalRefundAmount, currentDueAmount));
+  const cashRefundEligible = toMoney(Math.max(0, totalRefundAmount - dueReduction));
+  const currentInvoiceTotal = toMoney(invoice.netGrandTotal ?? invoice.grandTotal);
+  const newInvoiceGrandTotal = toMoney(Math.max(0, currentInvoiceTotal - totalRefundAmount));
+  const newRemainingDue = toMoney(Math.max(0, currentDueAmount - dueReduction));
 
   // Process the return submission
   const handleSubmitReturn = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSubmitting) return;
     if (selectedItemsList.length === 0) {
       setErrorMsg(txt("অনুগ্রহ করে অন্তত একটি পণ্য ফেরত নির্বাচন করুন।", "Please select at least one item to return."));
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     setErrorMsg(null);
 
     try {
       const payload: ProcessReturnPayload = {
         saleId: invoice.id,
+        // Strictly locked to original invoice customerId; cannot reassign credit
         customerId: invoice.customerId || "walk-in",
-        refundMethod,
+        refundMethod: isWalkInInvoice && refundMethod === "due_adjust" ? "cash" : refundMethod,
         returnedItems: selectedItemsList.map((item) => ({
           itemId: item.itemId,
-          quantity: round2(item.quantity),
+          quantity: toMoney(item.quantity),
         })),
       };
 
@@ -146,9 +192,22 @@ export function ReturnProcessModal({
       console.error("Return processing failed:", err);
       setErrorMsg(err.message || "Failed to process return. Please verify items and permissions.");
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
+
+  const completedTotalRefund = toMoney(
+    completedReturn?.totalRefund ?? completedReturn?.totalRefundAmount ?? totalRefundAmount
+  );
+  const completedDueReduced = toMoney(
+    completedReturn?.dueReduced ?? completedReturn?.dueAdjusted ?? dueReduction
+  );
+  const completedCashRefund = toMoney(
+    completedReturn?.cashRefund ??
+      completedReturn?.cashPayout ??
+      Math.max(0, completedTotalRefund - completedDueReduced)
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4 overflow-y-auto">
@@ -169,15 +228,15 @@ export function ReturnProcessModal({
                 </span>
               </div>
               <p className="text-[11px] text-slate-300 mt-0.5 truncate">
-                {txt("গ্রাহক:", "Customer:")} <strong className="text-white">{invoice.customerName}</strong>
-                {invoice.customerPhone && <span className="text-slate-400 font-mono"> ({invoice.customerPhone})</span>} ·{" "}
-                {formatDate(invoice.createdAt || invoice.date)}
+                {txt("তারিখ:", "Date:")} {formatDate(invoice.createdAt || invoice.date)}
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition-colors shrink-0 cursor-pointer"
+            disabled={isSubmitting}
+            className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition-colors shrink-0 cursor-pointer disabled:opacity-50"
             title={txt("বন্ধ করুন", "Close")}
           >
             <X className="w-5 h-5" />
@@ -209,14 +268,22 @@ export function ReturnProcessModal({
                 <span className="text-black font-black bg-amber-400 px-2 py-0.5 rounded">{completedReturn.invoiceNumber}</span>
               </div>
               <div className="flex justify-between text-slate-300">
-                <span>{txt("মোট রিফান্ড:", "Total Refund:")}</span>
-                <span className="text-emerald-400 font-bold text-sm">{formatCurrency(completedReturn.totalRefund)}</span>
+                <span>{txt("মোট রিফান্ড ক্রেডিট:", "Total Return Credit:")}</span>
+                <span className="text-emerald-400 font-bold text-sm">{formatCurrency(completedTotalRefund)}</span>
+              </div>
+              <div className="flex justify-between text-indigo-300">
+                <span>{txt("বকেয়া থেকে হ্রাস:", "Applied to Due:")}</span>
+                <span className="font-bold">-{formatCurrency(completedDueReduced)}</span>
+              </div>
+              <div className="flex justify-between text-amber-300">
+                <span>{txt("নগদ রিফান্ড / পে-আউট:", "Cash Refund Payout:")}</span>
+                <span className="font-bold">{formatCurrency(completedCashRefund)}</span>
               </div>
               <div className="flex justify-between text-slate-300">
                 <span>{txt("রিফান্ড মেথড:", "Refund Method:")}</span>
                 <span className="text-amber-400 uppercase font-bold">{completedReturn.refundMethod}</span>
               </div>
-              {completedReturn.netGrandTotal && (
+              {completedReturn.netGrandTotal != null && (
                 <div className="flex justify-between text-slate-300 pt-2 border-t border-slate-800">
                   <span>{txt("নতুন ইনভয়েস ব্যালেন্স:", "New Invoice Total:")}</span>
                   <span className="text-white font-bold">{formatCurrency(completedReturn.netGrandTotal)}</span>
@@ -244,6 +311,35 @@ export function ReturnProcessModal({
                 </div>
               )}
 
+              {/* Locked Customer Field (cannot reassign credit to another customer) */}
+              <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-center text-slate-400 shrink-0">
+                    <User className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                        {txt("গ্রাহক (লক করা)", "Customer (Locked)")}
+                      </span>
+                      <Lock className="w-3 h-3 text-amber-400 shrink-0" />
+                    </div>
+                    <p className="font-bold text-white truncate">
+                      {invoice.customerName || txt("সাধারণ ক্রেতা (Walk-in)", "Walk-in Customer")}
+                      {invoice.customerPhone ? (
+                        <span className="font-mono text-slate-400 font-normal ml-1.5">
+                          ({invoice.customerPhone})
+                        </span>
+                      ) : null}
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[10px] font-semibold text-amber-300 shrink-0 self-start sm:self-auto">
+                  <Lock className="w-3 h-3" />
+                  {txt("মূল ইনভয়েসের সাথে লকড", "Locked to Original Invoice")}
+                </span>
+              </div>
+
               {/* Quick action bar */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs shrink-0">
                 <span className="text-slate-300 font-medium text-xs">
@@ -252,16 +348,18 @@ export function ReturnProcessModal({
                 <div className="flex items-center gap-2 self-end sm:self-auto">
                   <button
                     type="button"
+                    disabled={isSubmitting}
                     onClick={handleSelectAllMax}
-                    className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-black font-black text-xs transition-colors shadow-sm cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-black font-black text-xs transition-colors shadow-sm cursor-pointer disabled:opacity-50"
                   >
                     {txt("সব পণ্য নির্বাচন (Full Return)", "Select All (Full Return)")}
                   </button>
                   {totalReturnCount > 0 && (
                     <button
                       type="button"
+                      disabled={isSubmitting}
                       onClick={handleClearAll}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
                     >
                       {txt("খালি করুন", "Reset")}
                     </button>
@@ -275,7 +373,7 @@ export function ReturnProcessModal({
                   const id = getItemId(item, idx);
                   const currentReturnQty = returnQuantities[id] || 0;
                   const effPrice = getEffectiveUnitPrice(item);
-                  const lineRefund = round2(effPrice * currentReturnQty);
+                  const lineRefund = toMoney(effPrice * currentReturnQty * discountFactor);
                   const isSelected = currentReturnQty > 0;
 
                   return (
@@ -309,20 +407,22 @@ export function ReturnProcessModal({
                             step="any"
                             min="0"
                             max={item.quantity}
+                            disabled={isSubmitting}
                             value={currentReturnQty === 0 ? "" : currentReturnQty}
                             onChange={(e) => handleQuantityChange(id, item.quantity, e.target.value)}
                             placeholder="0"
-                            className="w-16 h-8 bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg text-center text-xs font-bold text-white focus:outline-none font-mono"
+                            className="w-16 h-8 bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg text-center text-xs font-bold text-white focus:outline-none font-mono disabled:opacity-50"
                           />
                           <button
                             type="button"
+                            disabled={isSubmitting}
                             onClick={() =>
                               setReturnQuantities((prev) => ({
                                 ...prev,
                                 [id]: item.quantity,
                               }))
                             }
-                            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-amber-300 font-bold transition-colors cursor-pointer"
+                            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-amber-300 font-bold transition-colors cursor-pointer disabled:opacity-50"
                             title={txt("পুরো পরিমাণ নির্বাচন করুন", "Return all")}
                           >
                             {txt("সব", "Max")}
@@ -330,7 +430,7 @@ export function ReturnProcessModal({
                         </div>
 
                         {/* Refund for this item */}
-                        <div className="min-w-[70px] text-right font-mono text-xs font-bold">
+                        <div className="min-w-[80px] text-right font-mono text-xs font-bold">
                           {isSelected ? (
                             <span className="text-emerald-400 text-sm">-{formatCurrency(lineRefund)}</span>
                           ) : (
@@ -350,21 +450,25 @@ export function ReturnProcessModal({
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
-                    { id: "cash", label: txt("নগদ রিফান্ড (Cash)", "Cash Refund"), icon: Wallet },
-                    { id: "due_adjust", label: txt("বকেয়া সমন্বয় (Due Adjust)", "Due Adjust"), icon: RotateCcw },
-                    { id: "bkash", label: txt("বিকাশ (bKash)", "bKash"), icon: Wallet },
-                    { id: "nagad", label: txt("নগদ (Nagad)", "Nagad"), icon: Wallet },
+                    { id: "cash", label: txt("নগদ রিফান্ড (Cash)", "Cash Refund") },
+                    { id: "due_adjust", label: txt("বকেয়া সমন্বয় (Due Adjust)", "Due Adjust") },
+                    { id: "bkash", label: txt("বিকাশ (bKash)", "bKash") },
+                    { id: "nagad", label: txt("নগদ (Nagad)", "Nagad") },
                   ].map((m) => {
                     const isSelected = refundMethod === m.id;
+                    const isMethodDisabled = isSubmitting || (m.id === "due_adjust" && isWalkInInvoice);
                     return (
                       <button
                         key={m.id}
                         type="button"
+                        disabled={isMethodDisabled}
                         onClick={() => setRefundMethod(m.id as any)}
-                        className={`p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1.5 cursor-pointer ${
-                          isSelected
-                            ? "bg-amber-400 border-amber-300 text-black font-extrabold shadow-md scale-[1.02]"
-                            : "bg-slate-900 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700"
+                        className={`p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1.5 ${
+                          isMethodDisabled
+                            ? "bg-slate-900/50 border-slate-800/60 text-slate-600 opacity-50 cursor-not-allowed"
+                            : isSelected
+                            ? "bg-amber-400 border-amber-300 text-black font-extrabold shadow-md scale-[1.02] cursor-pointer"
+                            : "bg-slate-900 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 cursor-pointer"
                         }`}
                       >
                         <span className="text-xs font-bold leading-tight">{m.label}</span>
@@ -373,7 +477,7 @@ export function ReturnProcessModal({
                   })}
                 </div>
 
-                {refundMethod === "due_adjust" && (
+                {refundMethod === "due_adjust" && !isWalkInInvoice && (
                   <div className="flex items-center gap-1.5 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px] font-medium">
                     <Info className="w-4 h-4 shrink-0 text-amber-400" />
                     <span>
@@ -386,18 +490,64 @@ export function ReturnProcessModal({
                 )}
               </div>
 
-              {/* Financial Summary Calculation Banner */}
-              <div className="bg-slate-950 border border-slate-800/80 rounded-xl p-3 sm:p-4 space-y-2 text-xs">
+              {/* Financial Summary & Due-First Refund Breakdown */}
+              <div className="bg-slate-950 border border-slate-800/80 rounded-xl p-3 sm:p-4 space-y-2.5 text-xs">
                 <div className="flex items-center justify-between text-slate-300">
                   <span className="font-medium">{txt("নির্বাচিত ফেরত পণ্য:", "Selected Return Items:")}</span>
                   <span className="font-bold text-white font-mono text-sm">{totalReturnCount} pcs</span>
                 </div>
-                <div className="flex items-center justify-between text-slate-300">
-                  <span className="font-medium">{txt("মোট রিফান্ডের পরিমাণ:", "Total Refund Amount:")}</span>
+
+                {proportionalDiscount > 0 && (
+                  <>
+                    <div className="flex items-center justify-between text-slate-400">
+                      <span>{txt("পণ্য মূল্য (ছাড়ের আগে):", "Returned Items Gross:")}</span>
+                      <span className="font-mono">{formatCurrency(grossReturnSubtotal)}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-emerald-400">
+                      <span>{txt("আনুপাতিক ইনভয়েস ছাড় বাদ:", "Proportional Invoice Discount:")}</span>
+                      <span className="font-mono font-semibold">-{formatCurrency(proportionalDiscount)}</span>
+                    </div>
+                  </>
+                )}
+
+                <div className="flex items-center justify-between text-slate-200 pt-1 border-t border-slate-800/70">
+                  <span className="font-semibold">{txt("মোট রিফান্ড ক্রেডিট:", "Total Return Credit:")}</span>
                   <span className="font-mono font-black text-emerald-400 text-base sm:text-lg">
                     {formatCurrency(totalRefundAmount)}
                   </span>
                 </div>
+
+                {/* Due-First Accounting Breakdown */}
+                <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-3 space-y-2">
+                  <p className="text-[10px] uppercase tracking-wider font-bold text-slate-400">
+                    {txt("রিফান্ড সমন্বয় বিভাজন (বকেয়া অগ্রাধিকার)", "Refund Breakdown (Due-First Settlement)")}
+                  </p>
+                  <div className="flex items-center justify-between text-indigo-300">
+                    <span>
+                      {txt("১. অবশিষ্ট বকেয়া হ্রাস (Due Reduction):", "1. Reduces Remaining Due First:")}
+                    </span>
+                    <span className="font-mono font-bold">
+                      {formatCurrency(dueReduction)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 pl-3">
+                    <span>{txt("বকেয়া পরিবর্তন:", "Invoice Due Balance:")}</span>
+                    <span className="font-mono">
+                      {formatCurrency(currentDueAmount)} &rarr;{" "}
+                      <strong className="text-slate-200">{formatCurrency(newRemainingDue)}</strong>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-amber-300 pt-1.5 border-t border-slate-800/80">
+                    <span className="flex items-center gap-1.5 font-semibold">
+                      <Wallet className="w-3.5 h-3.5 text-amber-400" />
+                      {txt("২. নগদ ফেরতযোগ্য পরিমাণ (Cash Payout):", "2. Eligible Cash Payout:")}
+                    </span>
+                    <span className="font-mono font-black text-sm text-amber-300">
+                      {formatCurrency(cashRefundEligible)}
+                    </span>
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-between pt-2 border-t border-slate-800 text-slate-300 text-xs">
                   <span className="font-medium">{txt("মেমোর নতুন নিট মূল্য (New Net Total):", "New Net Invoice Total:")}</span>
                   <span className="font-mono font-bold text-white text-sm">
@@ -413,7 +563,7 @@ export function ReturnProcessModal({
                 type="button"
                 onClick={onClose}
                 disabled={isSubmitting}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs transition-colors cursor-pointer"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-slate-200 font-semibold text-xs transition-colors cursor-pointer"
               >
                 {txt("বাতিল", "Cancel")}
               </button>

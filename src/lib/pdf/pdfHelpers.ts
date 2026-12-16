@@ -1,4 +1,5 @@
 import type { jsPDF as JsPDFType, jsPDFOptions } from "jspdf";
+import { toMoney } from "@/lib/utils";
 
 /**
  * Dynamically imports jsPDF and jspdf-autotable in the browser.
@@ -25,9 +26,8 @@ export async function createPdfTools(options?: jsPDFOptions) {
  * Formats numbers cleanly for PDF output: e.g., 1944 -> "TK 1,944.00"
  * Note: Uses ASCII "TK" so built-in Helvetica font renders without glyph issues.
  */
-export function formatPdfMoney(amount: number | string | undefined | null): string {
-  const num = Number(amount || 0);
-  if (isNaN(num)) return "TK 0.00";
+export function formatPdfMoney(amount: unknown): string {
+  const num = toMoney(amount);
   return `TK ${num.toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
