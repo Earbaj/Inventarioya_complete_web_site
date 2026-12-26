@@ -1,5 +1,6 @@
 import axios, { AxiosInstance, AxiosRequestConfig } from "axios";
 import { ApiEndpoints } from "./endpoints";
+import { reportApiSuccess, reportApiFailure } from "./serverStatus";
 import {
   USER_KEY,
   getStoredAccessToken,
@@ -9,6 +10,8 @@ import {
   clearAuthStorage,
   redirectToLoginWithExpiry,
   isLoginRedirectInProgress,
+  markLoggingOut,
+  isLogoutInProgress,
   isPublicAuthEndpoint,
   getDeviceMetadata,
   getAuthHeaderFromConfig,
@@ -126,52 +129,85 @@ function extractApiErrorMessage(err: any, fallback: string): string {
 let refreshPromise: Promise<string> | null = null;
 
 async function performTokenRefresh(): Promise<string> {
-  const currentRefreshToken = getStoredRefreshToken();
-  if (!currentRefreshToken) {
-    throw new Error("NO_REFRESH_TOKEN");
-  }
+  const tokenBefore = getStoredAccessToken();
+  const refreshBefore = getStoredRefreshToken();
 
-  const response = await axios.post<RefreshTokenResponse>(
-    ApiEndpoints.refresh,
-    { refreshToken: currentRefreshToken },
-    {
-      timeout: 90000,
-      headers: { "Content-Type": "application/json" },
+  const runRefresh = async (): Promise<string> => {
+    if (isLogoutInProgress()) {
+      throw new Error("LOGOUT_IN_PROGRESS");
     }
-  );
 
-  const data = response.data;
-  const newAccessToken = data?.accessToken || data?.token;
-  if (!newAccessToken) {
-    throw new Error("INVALID_REFRESH_RESPONSE");
+    const latestAccess = getStoredAccessToken();
+    const latestRefresh = getStoredRefreshToken();
+    if (
+      latestAccess &&
+      (latestAccess !== tokenBefore ||
+        (latestRefresh && latestRefresh !== refreshBefore))
+    ) {
+      return latestAccess;
+    }
+
+    const currentRefreshToken = latestRefresh;
+    if (!currentRefreshToken) {
+      throw new Error("NO_REFRESH_TOKEN");
+    }
+
+    const response = await axios.post<RefreshTokenResponse>(
+      ApiEndpoints.refresh,
+      { refreshToken: currentRefreshToken },
+      {
+        timeout: 90000,
+        headers: { "Content-Type": "application/json" },
+      }
+    );
+
+    const data = response.data;
+    const newAccessToken = data?.accessToken || data?.token;
+    if (!newAccessToken) {
+      throw new Error("INVALID_REFRESH_RESPONSE");
+    }
+
+    if (isLogoutInProgress()) {
+      throw new Error("LOGOUT_IN_PROGRESS");
+    }
+
+    saveAuthSession({
+      token: data.token || newAccessToken,
+      accessToken: newAccessToken,
+      refreshToken: data.refreshToken,
+      sessionId: data.sessionId,
+    });
+
+    if (IS_DEV) {
+      const entry: ApiLogEntry = {
+        id: "log_" + Date.now() + "_" + Math.random().toString(36).substr(2, 5),
+        timestamp: new Date().toLocaleTimeString(),
+        method: "POST",
+        url: ApiEndpoints.refresh,
+        status: response.status,
+        responseData: {
+          sessionId: data.sessionId,
+          expiresIn: data.expiresIn,
+          refreshExpiresIn: data.refreshExpiresIn,
+        },
+      };
+      apiLogs.unshift(entry);
+      if (apiLogs.length > 60) apiLogs.pop();
+      notifyLogListeners();
+    }
+
+    return newAccessToken;
+  };
+
+  if (
+    typeof navigator !== "undefined" &&
+    navigator.locks &&
+    typeof navigator.locks.request === "function"
+  ) {
+    return navigator.locks.request("inventarioya_auth_refresh", runRefresh);
   }
 
-  saveAuthSession({
-    token: data.token || newAccessToken,
-    accessToken: newAccessToken,
-    refreshToken: data.refreshToken,
-    sessionId: data.sessionId,
-  });
-
-  if (IS_DEV) {
-    const entry: ApiLogEntry = {
-      id: "log_" + Date.now() + "_" + Math.random().toString(36).substr(2, 5),
-      timestamp: new Date().toLocaleTimeString(),
-      method: "POST",
-      url: ApiEndpoints.refresh,
-      status: response.status,
-      responseData: {
-        sessionId: data.sessionId,
-        expiresIn: data.expiresIn,
-        refreshExpiresIn: data.refreshExpiresIn,
-      },
-    };
-    apiLogs.unshift(entry);
-    if (apiLogs.length > 60) apiLogs.pop();
-    notifyLogListeners();
-  }
-
-  return newAccessToken;
+  return runRefresh();
 }
 
 export interface ApiLogEntry {
@@ -298,6 +334,7 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response) => {
     clearSlowRequestTimer(response.config);
+    reportApiSuccess();
     const durationMs = Date.now() - ((response.config as any).__startTime || Date.now());
 
     if (IS_DEV) {
@@ -328,6 +365,14 @@ apiClient.interceptors.response.use(
   },
   async (error) => {
     clearSlowRequestTimer(error?.config);
+    if (
+      axios.isCancel(error) ||
+      error?.code === "ERR_CANCELED" ||
+      error?.name === "CanceledError"
+    ) {
+      return Promise.reject(error);
+    }
+    reportApiFailure(error);
     const durationMs = Date.now() - ((error.config as any)?.__startTime || Date.now());
 
     if (IS_DEV) {
@@ -372,7 +417,7 @@ apiClient.interceptors.response.use(
       !isPublicAuthEndpoint(originalRequest.url) &&
       typeof window !== "undefined"
     ) {
-      if (isLoginRedirectInProgress()) {
+      if (isLoginRedirectInProgress() || isLogoutInProgress()) {
         return Promise.reject(error);
       }
 
@@ -786,7 +831,7 @@ export const AuthService = {
     try {
       const res = await apiClient.get(ApiEndpoints.me);
       const data = res.data?.user || res.data;
-      if (typeof window !== "undefined" && data) {
+      if (typeof window !== "undefined" && data && !isLogoutInProgress() && getStoredAccessToken()) {
         const cached = localStorage.getItem(USER_KEY);
         const current = cached ? JSON.parse(cached) : {};
         const merged = {
@@ -864,6 +909,7 @@ export const AuthService = {
   },
 
   async logout(): Promise<void> {
+    markLoggingOut(true);
     try {
       const refreshToken = getStoredRefreshToken();
       if (refreshToken) {
@@ -884,12 +930,18 @@ export const AuthService = {
   },
 
   async logoutAll(): Promise<{ message?: string }> {
-    const res = await apiClient.post(ApiEndpoints.logoutAll);
-    clearAuthStorage();
-    if (typeof window !== "undefined") {
-      window.location.href = "/login";
+    markLoggingOut(true);
+    try {
+      const res = await apiClient.post(ApiEndpoints.logoutAll);
+      clearAuthStorage();
+      if (typeof window !== "undefined") {
+        window.location.href = "/login";
+      }
+      return res.data;
+    } catch (err) {
+      markLoggingOut(false);
+      throw err;
     }
-    return res.data;
   },
 
   async getSessions(): Promise<ActiveSessionsResponse> {
@@ -946,15 +998,25 @@ export const SystemService = {
 };
 
 export const DashboardService = {
-  async getStats(params?: { branchId?: string; throwOnError?: boolean }): Promise<DashboardStats> {
+  async getStats(params?: { branchId?: string; throwOnError?: boolean; signal?: AbortSignal }): Promise<DashboardStats> {
     try {
       const queryParams: any = {};
       if (params?.branchId && params.branchId !== "ALL" && params.branchId !== "br_001" && params.branchId !== "main") {
         queryParams.branchId = params.branchId;
       }
-      const res = await apiClient.get(ApiEndpoints.dashboardStats, { params: queryParams });
+      const res = await apiClient.get(ApiEndpoints.dashboardStats, {
+        params: queryParams,
+        signal: params?.signal,
+      });
       return res.data?.data || res.data;
     } catch (err) {
+      if (
+        axios.isCancel(err) ||
+        (err as any)?.code === "ERR_CANCELED" ||
+        (err as any)?.name === "CanceledError"
+      ) {
+        throw err;
+      }
       if (params?.throwOnError) {
         throw err;
       }
@@ -1127,6 +1189,7 @@ export const SalesService = {
     startDate?: string;
     endDate?: string;
     branchId?: string;
+    signal?: AbortSignal;
   }): Promise<PaginatedSalesResponse> {
     try {
       const isCustomBranch = params?.branchId && params.branchId !== "ALL" && params.branchId !== "br_001" && params.branchId !== "main";
@@ -1140,6 +1203,7 @@ export const SalesService = {
           endDate: params?.endDate || undefined,
           branchId: isCustomBranch ? params?.branchId : undefined,
         },
+        signal: params?.signal,
       });
 
       const rawList = res.data?.data && Array.isArray(res.data.data)
@@ -1163,7 +1227,14 @@ export const SalesService = {
         data: normalizedData,
         meta,
       };
-    } catch {
+    } catch (err) {
+      if (
+        axios.isCancel(err) ||
+        (err as any)?.code === "ERR_CANCELED" ||
+        (err as any)?.name === "CanceledError"
+      ) {
+        throw err;
+      }
       return {
         data: [],
         meta: {
@@ -1288,9 +1359,14 @@ export const ReturnsService = {
     search?: string;
     startDate?: string;
     endDate?: string;
+    signal?: AbortSignal;
   }): Promise<{ data: ReturnRecord[]; meta: any }> {
     try {
-      const res = await apiClient.get(ApiEndpoints.returns, { params });
+      const { signal, ...queryParams } = params || {};
+      const res = await apiClient.get(ApiEndpoints.returns, {
+        params: queryParams,
+        signal,
+      });
       const rawData = res.data;
       const list = rawData?.data || (Array.isArray(rawData) ? rawData : []);
       const meta = rawData?.meta || {
@@ -1325,7 +1401,14 @@ export const ReturnsService = {
         })),
         meta,
       };
-    } catch {
+    } catch (err) {
+      if (
+        axios.isCancel(err) ||
+        (err as any)?.code === "ERR_CANCELED" ||
+        (err as any)?.name === "CanceledError"
+      ) {
+        throw err;
+      }
       return {
         data: [],
         meta: {
@@ -1591,6 +1674,7 @@ export const CustomerService = {
     limit?: number;
     sortBy?: string;
     sortOrder?: "asc" | "desc";
+    signal?: AbortSignal;
   }): Promise<PaginatedCustomersResponse> {
     try {
       const res = await apiClient.get(ApiEndpoints.customers, {
@@ -1601,6 +1685,7 @@ export const CustomerService = {
           sortBy: params?.sortBy || "createdAt",
           sortOrder: params?.sortOrder || "desc",
         },
+        signal: params?.signal,
       });
 
       if (res.data?.data && Array.isArray(res.data.data)) {
@@ -1617,24 +1702,19 @@ export const CustomerService = {
           hasPrevPage: false,
         },
       };
-    } catch {
-      const fallbackList: Customer[] = [
-        { id: "cust_1", name: "Rahim Traders", phone: "01711223344", address: "Mirpur-10, Dhaka", openingBalance: "0.00", closingBalance: "-1500.00" },
-        { id: "cust_2", name: "Foysal", phone: "879654213", address: "gsfwtsjj", openingBalance: "0.00", closingBalance: "0.00" },
-        { id: "cust_3", name: "Kessab", phone: "85421376", address: "Dhaka", openingBalance: "500.00", closingBalance: "-550.00" },
-        { id: "cust_4", name: "Hasib", phone: "5484672", address: "rgdkdj", openingBalance: "50.00", closingBalance: "-544.40" },
-        { id: "cust_5", name: "Hasan", phone: "87546", address: "tegdkav", openingBalance: "200.00", closingBalance: "280.00" },
-        { id: "cust_6", name: "Rafiq", phone: "87945", address: "fsudg", openingBalance: "100.00", closingBalance: "-1889.00" },
-      ];
-      const q = (params?.search || "").toLowerCase().trim();
-      const filtered = q
-        ? fallbackList.filter((c) => c.name.toLowerCase().includes(q) || c.phone.includes(q))
-        : fallbackList;
+    } catch (err) {
+      if (
+        axios.isCancel(err) ||
+        (err as any)?.code === "ERR_CANCELED" ||
+        (err as any)?.name === "CanceledError"
+      ) {
+        throw err;
+      }
       return {
-        data: filtered,
+        data: [],
         meta: {
-          total: filtered.length,
-          page: 1,
+          total: 0,
+          page: params?.page || 1,
           limit: params?.limit || 20,
           totalPages: 1,
           hasNextPage: false,

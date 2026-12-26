@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { StaffService, BranchesService } from "@/lib/api/client";
 import { StaffMember, Branch } from "@/types";
@@ -64,6 +64,8 @@ export default function StaffPage() {
 
   // Form submission state
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
+  const deletingIdsRef = useRef<Set<string>>(new Set());
   const [actionError, setActionError] = useState<string | null>(null);
 
   // New staff form: Name, Email, Password, Phone, Role, Branch
@@ -98,17 +100,19 @@ export default function StaffPage() {
 
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSubmitting) return;
     if (!newStaff.password || newStaff.password.length < 6) {
       setActionError("Password must be at least 6 characters long.");
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     setActionError(null);
 
     try {
       const created = await StaffService.createStaff(newStaff);
-      setStaffList([created, ...staffList]);
+      setStaffList((prev) => [created, ...prev]);
       setShowAddModal(false);
       setNewStaff({
         name: "",
@@ -124,6 +128,7 @@ export default function StaffPage() {
       console.error("Failed to create staff member", err);
       setActionError(err.message || "Failed to create staff member.");
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -150,7 +155,8 @@ export default function StaffPage() {
   };
 
   const handleSavePermissions = async () => {
-    if (!editingPermissionsStaff) return;
+    if (!editingPermissionsStaff || isSubmittingRef.current || isSubmitting) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     try {
       const permObj: Record<string, boolean> = {
@@ -177,18 +183,23 @@ export default function StaffPage() {
       console.error("Failed to save permissions", err);
       alert(err.message || "Failed to save permissions.");
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   const handleDeleteStaff = async (id: string) => {
+    if (deletingIdsRef.current.has(id)) return;
     if (!confirm(txt("আপনি কি এই কর্মীকে দোকান থেকে অপসারণ করতে চান?", "Remove this staff member from your shop?"))) return;
+    deletingIdsRef.current.add(id);
     try {
       await StaffService.deleteStaff(id);
-      setStaffList(staffList.filter((s) => s.id !== id));
+      setStaffList((prev) => prev.filter((s) => s.id !== id));
     } catch (err: any) {
       console.error("Failed to delete staff", err);
       alert(err.message || txt("কর্মী অপসারণ করতে ব্যর্থ হয়েছে।", "Failed to delete staff member."));
+    } finally {
+      deletingIdsRef.current.delete(id);
     }
   };
 

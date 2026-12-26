@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { TrashService } from "@/lib/api/client";
 import { TrashItem } from "@/types";
@@ -15,6 +15,8 @@ export default function TrashPage() {
   const [loading, setLoading] = useState(true);
   const [statusMessage, setStatusMessage] = useState("");
   const [cleanupDays, setCleanupDays] = useState(90);
+  const busyItemIdsRef = useRef<Set<string>>(new Set());
+  const isBulkBusyRef = useRef(false);
 
   useEffect(() => {
     async function loadTrash() {
@@ -31,17 +33,22 @@ export default function TrashPage() {
   }, []);
 
   const handleRestore = async (item: TrashItem) => {
+    if (busyItemIdsRef.current.has(item.id)) return;
+    busyItemIdsRef.current.add(item.id);
     try {
       await TrashService.restoreItem(item.entityType, item.id);
-      setTrashItems(trashItems.filter((i) => i.id !== item.id));
+      setTrashItems((prev) => prev.filter((i) => i.id !== item.id));
       setStatusMessage(txt(`"${item.name}" সফলভাবে পুনরুদ্ধার করা হয়েছে।`, `Restored ${item.name} successfully.`));
       setTimeout(() => setStatusMessage(""), 3000);
     } catch (err) {
       console.error(err);
+    } finally {
+      busyItemIdsRef.current.delete(item.id);
     }
   };
 
   const handlePermanentDelete = async (item: TrashItem) => {
+    if (busyItemIdsRef.current.has(item.id)) return;
     if (
       !confirm(
         txt(
@@ -52,20 +59,25 @@ export default function TrashPage() {
     ) {
       return;
     }
+    busyItemIdsRef.current.add(item.id);
     try {
       await TrashService.permanentDelete(item.entityType, item.id);
-      setTrashItems(trashItems.filter((i) => i.id !== item.id));
+      setTrashItems((prev) => prev.filter((i) => i.id !== item.id));
       setStatusMessage(txt(`স্থায়ীভাবে মুছে ফেলা হয়েছে: ${item.name}`, `Permanently deleted ${item.name}.`));
       setTimeout(() => setStatusMessage(""), 3000);
     } catch (err) {
       console.error(err);
+    } finally {
+      busyItemIdsRef.current.delete(item.id);
     }
   };
 
   const handleEmptyTrash = async () => {
+    if (isBulkBusyRef.current) return;
     if (!confirm(txt("আপনি কি নিশ্চিত যে সম্পূর্ণ রিসাইকেল বিন স্থায়ীভাবে খালি করতে চান?", "Are you sure you want to permanently empty the entire Recycle Bin?"))) {
       return;
     }
+    isBulkBusyRef.current = true;
     try {
       await TrashService.emptyTrash();
       setTrashItems([]);
@@ -73,17 +85,23 @@ export default function TrashPage() {
       setTimeout(() => setStatusMessage(""), 3000);
     } catch (err) {
       console.error(err);
+    } finally {
+      isBulkBusyRef.current = false;
     }
   };
 
   const handleCleanupAuditLogs = async () => {
+    if (isBulkBusyRef.current) return;
     if (!confirm(txt(`${cleanupDays} দিনের পুরোনো সিস্টেম অডিট লগ মুছে ফেলতে চান?`, `Purge system audit logs older than ${cleanupDays} days?`))) return;
+    isBulkBusyRef.current = true;
     try {
       const res = await TrashService.cleanupAuditLogs(cleanupDays);
       setStatusMessage(res.message || txt(`অডিট লগ সফলভাবে মুছে ফেলা হয়েছে।`, `Audit logs older than ${cleanupDays} days cleaned.`));
       setTimeout(() => setStatusMessage(""), 3000);
     } catch (err) {
       console.error(err);
+    } finally {
+      isBulkBusyRef.current = false;
     }
   };
 

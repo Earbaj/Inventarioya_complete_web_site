@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { SubscriptionsService } from "@/lib/api/client";
 import { ManualPaymentSubmission, Shop, SubscriptionPackage } from "@/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -37,6 +37,7 @@ export default function AdminPendingPaymentsPage() {
   const [statusMsg, setStatusMsg] = useState("");
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
   const [actionModal, setActionModal] = useState<ActionModalState | null>(null);
+  const isActionRunningRef = useRef(false);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -115,6 +116,8 @@ export default function AdminPendingPaymentsPage() {
   };
 
   const handleApprove = async (id: string) => {
+    if (isActionRunningRef.current) return;
+    isActionRunningRef.current = true;
     const item = payments.find((p) => p.id === id);
     const shopName = item ? getDisplayShopName(item) : "";
 
@@ -153,6 +156,8 @@ export default function AdminPendingPaymentsPage() {
         title: txt("অনুমোদন ব্যর্থ হয়েছে!", "Approval Failed!"),
         message: typeof errMsg === "string" ? errMsg : JSON.stringify(errMsg),
       });
+    } finally {
+      isActionRunningRef.current = false;
     }
   };
 
@@ -172,6 +177,8 @@ export default function AdminPendingPaymentsPage() {
   };
 
   const executeReject = async (id: string) => {
+    if (isActionRunningRef.current) return;
+    isActionRunningRef.current = true;
     setActionModal({
       isOpen: true,
       status: "processing",
@@ -203,6 +210,8 @@ export default function AdminPendingPaymentsPage() {
         title: txt("বাতিল প্রক্রিয়া ব্যর্থ হয়েছে!", "Rejection Failed!"),
         message: typeof errMsg === "string" ? errMsg : JSON.stringify(errMsg),
       });
+    } finally {
+      isActionRunningRef.current = false;
     }
   };
 

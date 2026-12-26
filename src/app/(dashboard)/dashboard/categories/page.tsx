@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { InventoryService } from "@/lib/api/client";
 import { Category } from "@/types";
@@ -15,6 +15,7 @@ export default function CategoriesPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [newCategory, setNewCategory] = useState({ name: "", description: "" });
   const [loading, setLoading] = useState(true);
+  const isSubmittingRef = useRef(false);
 
   useEffect(() => {
     async function loadCats() {
@@ -36,13 +37,17 @@ export default function CategoriesPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     try {
       const created = await InventoryService.createCategory(newCategory);
-      setCategories([...categories, created]);
+      setCategories((prev) => [...prev, created]);
       setShowAddModal(false);
       setNewCategory({ name: "", description: "" });
     } catch (err) {
       console.error("Failed to create category", err);
+    } finally {
+      isSubmittingRef.current = false;
     }
   };
 

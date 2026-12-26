@@ -10,6 +10,7 @@ export const metadata: Metadata = {
 
 import { ApiLogDrawer } from "@/components/ui/ApiLogDrawer";
 import { ServerWakeupBanner } from "@/components/ui/ServerWakeupBanner";
+import { ServerMaintenanceOverlay } from "@/components/ui/ServerMaintenanceOverlay";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { LanguageProvider } from "@/context/LanguageContext";
 
@@ -52,6 +53,7 @@ export default function RootLayout({
         <ThemeProvider>
           <LanguageProvider>
             <ServerWakeupBanner />
+            <ServerMaintenanceOverlay />
             {children}
             <ApiLogDrawer />
           </LanguageProvider>

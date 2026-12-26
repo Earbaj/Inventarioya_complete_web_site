@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { DashboardService, SalesService } from "@/lib/api/client";
 import { DashboardStats, Invoice } from "@/types";
 import { useLanguage } from "@/context/LanguageContext";
@@ -16,8 +16,15 @@ export function useDashboardData() {
   const [selectedBranchId, setSelectedBranchId] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
   const [chartTimeframe, setChartTimeframe] = useState<"weekly" | "monthly">("weekly");
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef(0);
 
   const loadData = async (activeBranch?: string) => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const reqSeq = ++requestSeqRef.current;
+
     try {
       const branchToFilter =
         activeBranch !== undefined
@@ -27,9 +34,11 @@ export function useDashboardData() {
           : "ALL";
 
       const [statsData, salesData] = await Promise.all([
-        DashboardService.getStats({ branchId: branchToFilter }),
-        SalesService.getSales({ branchId: branchToFilter, limit: 100 }),
+        DashboardService.getStats({ branchId: branchToFilter, signal: controller.signal }),
+        SalesService.getSales({ branchId: branchToFilter, limit: 100, signal: controller.signal }),
       ]);
+      if (reqSeq !== requestSeqRef.current || controller.signal.aborted) return;
+
       setStats(statsData);
       const salesList = Array.isArray(salesData) ? salesData : salesData?.data || [];
       setAllSales(salesList);
@@ -40,10 +49,13 @@ export function useDashboardData() {
           : salesList;
 
       setRecentSales(filtered.slice(0, 7));
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.code === "ERR_CANCELED" || err?.name === "CanceledError") return;
       console.error("❌ [Dashboard Page Failed to load data]:", err);
     } finally {
-      setLoading(false);
+      if (reqSeq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -62,7 +74,10 @@ export function useDashboardData() {
     };
 
     window.addEventListener("branchChanged", onBranchChanged);
-    return () => window.removeEventListener("branchChanged", onBranchChanged);
+    return () => {
+      window.removeEventListener("branchChanged", onBranchChanged);
+      abortControllerRef.current?.abort();
+    };
   }, []);
 
   const totalSales = toMoney(stats?.totalSalesRevenue ?? stats?.totalRevenue);

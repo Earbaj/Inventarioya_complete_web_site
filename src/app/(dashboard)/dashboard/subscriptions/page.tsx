@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { SubscriptionsService, AuthService } from "@/lib/api/client";
 import { SubscriptionPackage, PaymentInfo, ManualPaymentSubmission } from "@/types";
@@ -37,6 +37,7 @@ export default function SubscriptionsPage() {
   const [transactionId, setTransactionId] = useState("");
   const [senderPhone, setSenderPhone] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
 
@@ -95,6 +96,7 @@ export default function SubscriptionsPage() {
 
   const handleSubmitManualPayment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSubmitting) return;
     if (!transactionId.trim()) {
       setErrorMessage(txt("অনুগ্রহ করে ট্রানজেকশন আইডি (TrxID) লিখুন।", "Please enter the Transaction ID (TrxID)."));
       return;
@@ -104,6 +106,7 @@ export default function SubscriptionsPage() {
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     setStatusMessage("");
     setErrorMessage("");
@@ -134,7 +137,7 @@ export default function SubscriptionsPage() {
       };
 
       await SubscriptionsService.submitManualPayment(payload);
-      setMyPayments([payload, ...myPayments]);
+      setMyPayments((prev) => [payload, ...prev]);
       setStatusMessage(
         txt(
           "পেমেন্ট যাচাইয়ের আবেদন সফলভাবে জমা দেওয়া হয়েছে! সুপারএডমিন ১৫-৩০ মিনিটের মধ্যে যাচাই করে প্ল্যান সক্রিয় করবেন।",
@@ -146,6 +149,7 @@ export default function SubscriptionsPage() {
     } catch (err: any) {
       setErrorMessage(err.message || txt("পেমেন্ট তথ্য জমা দিতে ব্যর্থ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।", "Failed to submit payment verification. Please try again."));
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };

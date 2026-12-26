@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { ExpensesService } from "@/lib/api/client";
 import { Expense } from "@/types";
@@ -21,6 +21,8 @@ export default function ExpensesPage() {
     date: new Date().toISOString().split("T")[0],
     note: "",
   });
+  const isSubmittingRef = useRef(false);
+  const deletingIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     async function loadExpenses() {
@@ -41,9 +43,11 @@ export default function ExpensesPage() {
 
   const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     try {
       const created = await ExpensesService.createExpense(newExp);
-      setExpenses([created, ...expenses]);
+      setExpenses((prev) => [created, ...prev]);
       setShowAddModal(false);
       setNewExp({
         title: "",
@@ -54,16 +58,22 @@ export default function ExpensesPage() {
       });
     } catch (err) {
       console.error(err);
+    } finally {
+      isSubmittingRef.current = false;
     }
   };
 
   const handleDelete = async (id: string) => {
+    if (deletingIdsRef.current.has(id)) return;
     if (!confirm(txt("আপনি কি নিশ্চিত যে এই খরচের রেকর্ড মুছে ফেলতে চান?", "Are you sure you want to delete this expense record?"))) return;
+    deletingIdsRef.current.add(id);
     try {
       await ExpensesService.deleteExpense(id);
-      setExpenses(expenses.filter((e) => e.id !== id));
+      setExpenses((prev) => prev.filter((e) => e.id !== id));
     } catch (err) {
       console.error(err);
+    } finally {
+      deletingIdsRef.current.delete(id);
     }
   };
 

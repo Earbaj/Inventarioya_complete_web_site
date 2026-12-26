@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
-import { InventoryService, SalesService, AuthService, CustomerService, SystemService } from "@/lib/api/client";
+import { InventoryService, SalesService, AuthService, SystemService } from "@/lib/api/client";
 import { ProductItem, Category, Invoice, User } from "@/types";
 import { formatCurrency, extractPersonName, toMoney } from "@/lib/utils";
 import { ThermalReceipt } from "@/components/pos/ThermalReceipt";
@@ -49,7 +49,6 @@ export default function PosTerminalPage() {
     customers,
     setCustomers,
     customerMeta,
-    setCustomerMeta,
     customerSearch,
     setCustomerSearch,
     isCustomerDropdownOpen,
@@ -116,15 +115,12 @@ export default function PosTerminalPage() {
 
     async function loadData() {
       try {
-        const [prods, cats, custs] = await Promise.all([
+        const [prods, cats] = await Promise.all([
           InventoryService.getProducts(),
           InventoryService.getCategories(),
-          CustomerService.getCustomers({ page: 1, limit: 20 }),
         ]);
         setProducts(prods);
         setCategories(cats);
-        setCustomers(custs.data);
-        setCustomerMeta(custs.meta);
       } catch (err) {
         console.error("Failed to load POS data", err);
       } finally {

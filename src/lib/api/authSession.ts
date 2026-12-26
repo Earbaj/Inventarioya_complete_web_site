@@ -17,6 +17,15 @@ function getSecureCookieAttr(): string {
 }
 
 let isRedirectingToLogin = false;
+let isLoggingOut = false;
+
+export function markLoggingOut(flag: boolean): void {
+  isLoggingOut = flag;
+}
+
+export function isLogoutInProgress(): boolean {
+  return isLoggingOut;
+}
 
 /**
  * Returns the active JWT access token.
@@ -54,7 +63,7 @@ export function saveAuthSession(data: {
   sessionId?: string;
   user?: User;
 }): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || isLoggingOut) return;
 
   const access = data.accessToken || data.token;
   if (access) {

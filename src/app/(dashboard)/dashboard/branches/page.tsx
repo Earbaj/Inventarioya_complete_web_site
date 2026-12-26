@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { BranchesService } from "@/lib/api/client";
 import { Branch } from "@/types";
@@ -19,6 +19,7 @@ export default function BranchesPage() {
     phone: "",
     managerName: "",
   });
+  const isSubmittingRef = useRef(false);
 
   useEffect(() => {
     async function loadBranches() {
@@ -50,6 +51,8 @@ export default function BranchesPage() {
 
   const handleCreateBranch = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     try {
       const created = await BranchesService.createBranch(newBranch);
       setBranches((prev) => [...prev, created]);
@@ -66,6 +69,8 @@ export default function BranchesPage() {
       }
     } catch (err) {
       console.error(err);
+    } finally {
+      isSubmittingRef.current = false;
     }
   };
 

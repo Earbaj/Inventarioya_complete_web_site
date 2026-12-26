@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { SalesService, AuthService, BranchesService, ReturnsService } from "@/lib/api/client";
 import { Invoice, Branch, ReturnRecord } from "@/types";
@@ -51,17 +51,34 @@ export default function SalesHistoryPage() {
   const [loadingReturns, setLoadingReturns] = useState(false);
   const [returnSuccessMsg, setReturnSuccessMsg] = useState<string | null>(null);
   const [returnsSearchQuery, setReturnsSearchQuery] = useState("");
+  const salesAbortRef = useRef<AbortController | null>(null);
+  const salesSeqRef = useRef(0);
+  const returnsAbortRef = useRef<AbortController | null>(null);
+  const returnsSeqRef = useRef(0);
 
   // রিটার্ন হিস্ট্রি লোড
   const loadReturns = async () => {
+    returnsAbortRef.current?.abort();
+    const controller = new AbortController();
+    returnsAbortRef.current = controller;
+    const reqSeq = ++returnsSeqRef.current;
+
     setLoadingReturns(true);
     try {
-      const res = await ReturnsService.getReturns({ page: 1, limit: 50 });
+      const res = await ReturnsService.getReturns({
+        page: 1,
+        limit: 50,
+        signal: controller.signal,
+      });
+      if (reqSeq !== returnsSeqRef.current || controller.signal.aborted) return;
       setReturnsList(res.data || []);
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.code === "ERR_CANCELED" || err?.name === "CanceledError") return;
       console.error("Failed to load returns history", err);
     } finally {
-      setLoadingReturns(false);
+      if (reqSeq === returnsSeqRef.current) {
+        setLoadingReturns(false);
+      }
     }
   };
 
@@ -100,6 +117,11 @@ export default function SalesHistoryPage() {
 
   // সেলস ডাটা ফেচিং
   const loadSales = async (page = 1, limit = 50, branch = branchFilter) => {
+    salesAbortRef.current?.abort();
+    const controller = new AbortController();
+    salesAbortRef.current = controller;
+    const reqSeq = ++salesSeqRef.current;
+
     setLoading(true);
     try {
       const isCustom = branch && branch !== "ALL" && branch !== "br_001" && branch !== "main";
@@ -109,7 +131,9 @@ export default function SalesHistoryPage() {
         status: statusFilter !== "ALL" ? statusFilter : undefined,
         search: searchQuery.trim() || undefined,
         branchId: isCustom ? branch : undefined,
+        signal: controller.signal,
       });
+      if (reqSeq !== salesSeqRef.current || controller.signal.aborted) return;
 
       if (res && res.data) {
         setInvoices(res.data);
@@ -121,10 +145,13 @@ export default function SalesHistoryPage() {
           setTotalPages(Math.ceil(res.data.length / pageSize) || 1);
         }
       }
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.code === "ERR_CANCELED" || err?.name === "CanceledError") return;
       console.error("Failed to load sales", err);
     } finally {
-      setLoading(false);
+      if (reqSeq === salesSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -151,7 +178,11 @@ export default function SalesHistoryPage() {
       loadSales(1, 100, newBranch);
     };
     window.addEventListener("branchChanged", onBranchChanged);
-    return () => window.removeEventListener("branchChanged", onBranchChanged);
+    return () => {
+      window.removeEventListener("branchChanged", onBranchChanged);
+      salesAbortRef.current?.abort();
+      returnsAbortRef.current?.abort();
+    };
   }, []);
 
   const canExportExcel =

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Customer } from "@/types";
 import { CustomerService } from "@/lib/api/client";
 
@@ -39,28 +39,52 @@ export function usePosCustomers() {
 
   const [customerName, setCustomerName] = useState("Walk-in Customer");
   const [customerPhone, setCustomerPhone] = useState("");
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef(0);
+  const isCreatingCustomerRef = useRef(false);
 
   // কাস্টমার ফেচিং ও পেজিনেশন
   const fetchCustomers = async (search = "", page = 1, append = false) => {
-    if (append) {
-      setIsLoadingMoreCustomers(true);
-    } else {
+    let controller: AbortController;
+    let reqSeq: number;
+
+    if (!append) {
+      abortControllerRef.current?.abort();
+      controller = new AbortController();
+      abortControllerRef.current = controller;
+      reqSeq = ++requestSeqRef.current;
       setIsLoadingCustomers(true);
+    } else {
+      controller = abortControllerRef.current || new AbortController();
+      if (!abortControllerRef.current) {
+        abortControllerRef.current = controller;
+      }
+      reqSeq = requestSeqRef.current;
+      setIsLoadingMoreCustomers(true);
     }
 
     try {
-      const res = await CustomerService.getCustomers({ search, page, limit: 20 });
+      const res = await CustomerService.getCustomers({
+        search,
+        page,
+        limit: 20,
+        signal: controller.signal,
+      });
+      if (reqSeq !== requestSeqRef.current || controller.signal.aborted) return;
       if (append) {
         setCustomers((prev) => [...prev, ...res.data]);
       } else {
         setCustomers(res.data);
       }
       setCustomerMeta(res.meta);
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.code === "ERR_CANCELED" || err?.name === "CanceledError") return;
       console.error("Failed to load customers", err);
     } finally {
-      setIsLoadingCustomers(false);
-      setIsLoadingMoreCustomers(false);
+      if (reqSeq === requestSeqRef.current) {
+        setIsLoadingCustomers(false);
+        setIsLoadingMoreCustomers(false);
+      }
     }
   };
 
@@ -71,6 +95,12 @@ export function usePosCustomers() {
     }, 280);
     return () => clearTimeout(timer);
   }, [customerSearch]);
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   const loadMoreCustomers = () => {
     if (!customerMeta.hasNextPage || isLoadingMoreCustomers) return;
@@ -92,7 +122,9 @@ export function usePosCustomers() {
 
   const handleCreateCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCreatingCustomerRef.current || isCreatingCustomer) return;
     if (!newCustomerForm.name || !newCustomerForm.phone) return;
+    isCreatingCustomerRef.current = true;
     setIsCreatingCustomer(true);
 
     try {
@@ -110,6 +142,7 @@ export function usePosCustomers() {
     } catch (err) {
       console.error("Failed to create customer", err);
     } finally {
+      isCreatingCustomerRef.current = false;
       setIsCreatingCustomer(false);
     }
   };
