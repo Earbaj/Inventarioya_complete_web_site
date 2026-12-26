@@ -24,6 +24,7 @@ export function useDashboardData() {
     const controller = new AbortController();
     abortControllerRef.current = controller;
     const reqSeq = ++requestSeqRef.current;
+    setLoading(true);
 
     try {
       const branchToFilter =

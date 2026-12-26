@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { Package, AlertTriangle, Users, ReceiptText } from "lucide-react";
-import { ShimmerItem } from "@/components/ui/ShimmerSkeleton";
+import { ShimmerOperationPill } from "@/components/ui/ShimmerSkeleton";
 import { useLanguage } from "@/context/LanguageContext";
 
 export interface OverviewOperationPillsProps {
@@ -30,10 +30,10 @@ export function OverviewOperationPills({
   if (loading) {
     return (
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <ShimmerItem height="68px" rounded="rounded-xl" />
-        <ShimmerItem height="68px" rounded="rounded-xl" />
-        <ShimmerItem height="68px" rounded="rounded-xl" />
-        <ShimmerItem height="68px" rounded="rounded-xl" />
+        <ShimmerOperationPill />
+        <ShimmerOperationPill />
+        <ShimmerOperationPill />
+        <ShimmerOperationPill />
       </div>
     );
   }

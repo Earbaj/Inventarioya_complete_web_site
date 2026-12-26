@@ -4,7 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { formatCurrency } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
-import { ShimmerCard } from "@/components/ui/ShimmerSkeleton";
+import { ShimmerFinancialCard } from "@/components/ui/ShimmerSkeleton";
 import { ShoppingCart, DollarSign, Wallet } from "lucide-react";
 
 export interface OverviewFinancialCardsProps {
@@ -43,10 +43,10 @@ export function OverviewFinancialCards({
   if (loading) {
     return (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <ShimmerCard />
-        <ShimmerCard />
-        <ShimmerCard />
-        <ShimmerCard />
+        <ShimmerFinancialCard />
+        <ShimmerFinancialCard />
+        <ShimmerFinancialCard />
+        <ShimmerFinancialCard variant="profit" />
       </div>
     );
   }

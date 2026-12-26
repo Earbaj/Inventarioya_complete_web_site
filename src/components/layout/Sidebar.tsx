@@ -22,17 +22,13 @@ import {
   Lock,
   Sparkles,
   X,
-  Sun,
-  Moon,
   ChevronLeft,
   ChevronRight,
   PanelLeftClose,
-  Globe,
 } from "lucide-react";
 import { AuthService } from "@/lib/api/client";
 import { User } from "@/types";
 import { useSidebar } from "@/context/SidebarContext";
-import { useTheme } from "@/context/ThemeContext";
 import { useLanguage } from "@/context/LanguageContext";
 
 export function Sidebar() {
@@ -47,8 +43,7 @@ export function Sidebar() {
     isCollapsed,
     toggleCollapse,
   } = useSidebar();
-  const { isDark, toggleTheme } = useTheme();
-  const { locale, toggleLocale, t } = useLanguage();
+  const { locale, t } = useLanguage();
   const [user, setUser] = useState<User | null>(null);
 
   useEffect(() => {
@@ -443,29 +438,6 @@ export function Sidebar() {
                 {(user?.name || "U")[0]}
               </div>
 
-              {/* Language Switcher Button */}
-              <button
-                onClick={toggleLocale}
-                title={t("header.switchLanguage")}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-400 hover:bg-slate-800/80 transition-colors text-[10px] font-bold cursor-pointer"
-              >
-                {locale === "bn" ? "EN" : "বাং"}
-              </button>
-
-              {/* Theme Toggle Button */}
-              <button
-                onClick={toggleTheme}
-                title={isDark ? t("header.lightMode") : t("header.darkMode")}
-                aria-label="Toggle Theme"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-amber-400 dark:hover:text-amber-300 hover:bg-slate-800/80 transition-colors cursor-pointer"
-              >
-                {isDark ? (
-                  <Sun className="w-4 h-4 text-amber-400" />
-                ) : (
-                  <Moon className="w-4 h-4 text-indigo-400" />
-                )}
-              </button>
-
               {/* Expand Drawer Button */}
               <button
                 onClick={toggleCollapse}
@@ -497,26 +469,6 @@ export function Sidebar() {
                 </p>
               </div>
               <div className="flex items-center gap-1 shrink-0">
-                {/* Language Switcher */}
-                <button
-                  onClick={toggleLocale}
-                  title={t("header.switchLanguage")}
-                  className="px-2 py-1 rounded-lg text-slate-400 hover:text-indigo-400 hover:bg-slate-800/80 transition-colors text-[10px] font-bold cursor-pointer"
-                >
-                  {locale === "bn" ? "EN" : "বাং"}
-                </button>
-                <button
-                  onClick={toggleTheme}
-                  title={isDark ? t("header.lightMode") : t("header.darkMode")}
-                  aria-label="Toggle Theme"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-amber-400 dark:hover:text-amber-300 hover:bg-slate-800/80 transition-colors cursor-pointer"
-                >
-                  {isDark ? (
-                    <Sun className="w-4 h-4 text-amber-400" />
-                  ) : (
-                    <Moon className="w-4 h-4 text-indigo-400" />
-                  )}
-                </button>
                 <button
                   onClick={() => AuthService.logout()}
                   title={t("common.signOut")}

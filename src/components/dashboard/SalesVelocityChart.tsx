@@ -4,6 +4,7 @@ import React from "react";
 import { formatCurrency } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
 import { TrendingUp } from "lucide-react";
+import { ShimmerSalesVelocityChart } from "@/components/ui/ShimmerSkeleton";
 import {
   ResponsiveContainer,
   BarChart,
@@ -17,6 +18,7 @@ import {
 } from "recharts";
 
 export interface SalesVelocityChartProps {
+  loading?: boolean;
   chartData: Array<{
     date: string;
     fullDate: string;
@@ -37,6 +39,7 @@ export interface SalesVelocityChartProps {
  * গত ৭ দিন বা ৩০ দিনের বিক্রয় ভলিউম, পিক দিন এবং সক্রিয় দিনের হিসাব নিখুঁতভাবে দেখায়।
  */
 export function SalesVelocityChart({
+  loading = false,
   chartData,
   chartTimeframe,
   setChartTimeframe,
@@ -45,6 +48,11 @@ export function SalesVelocityChart({
   maxSalesDay,
 }: SalesVelocityChartProps) {
   const { txt } = useLanguage();
+
+  if (loading) {
+    return <ShimmerSalesVelocityChart />;
+  }
+
   const hasAnyPeriodSales = totalPeriodSales > 0;
 
   // বারের মাথার ওপর কাস্টম টেক্সট লেবেল রেন্ডার

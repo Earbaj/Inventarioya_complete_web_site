@@ -80,6 +80,7 @@ export default function DashboardOverviewPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* সাপ্তাহিক / মাসিক বিক্রয় বার চার্ট */}
           <SalesVelocityChart
+            loading={loading}
             chartData={chartData}
             chartTimeframe={chartTimeframe}
             setChartTimeframe={setChartTimeframe}
@@ -90,6 +91,7 @@ export default function DashboardOverviewPage() {
 
           {/* পেমেন্ট ও বকেয়া অনুপাত ডোনাট চার্ট */}
           <PaymentBreakdownDonut
+            loading={loading}
             paymentBreakdownData={paymentBreakdownData}
             totalSales={totalSales}
             collectionRatio={collectionRatio}

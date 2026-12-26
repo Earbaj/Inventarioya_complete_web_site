@@ -5,9 +5,11 @@ import Link from "next/link";
 import { formatCurrency } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
 import { ShoppingCart } from "lucide-react";
+import { ShimmerPaymentDonut } from "@/components/ui/ShimmerSkeleton";
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } from "recharts";
 
 export interface PaymentBreakdownDonutProps {
+  loading?: boolean;
   paymentBreakdownData: Array<{
     name: string;
     value: number;
@@ -23,11 +25,17 @@ export interface PaymentBreakdownDonutProps {
  * নগদ, ডিজিটাল পেমেন্ট ও বকেয়া বিক্রয়ের তুলনামূলক অনুপাত এবং POS শর্টকাট দেখায়।
  */
 export function PaymentBreakdownDonut({
+  loading = false,
   paymentBreakdownData,
   totalSales,
   collectionRatio,
 }: PaymentBreakdownDonutProps) {
   const { txt } = useLanguage();
+
+  if (loading) {
+    return <ShimmerPaymentDonut />;
+  }
+
   const hasPaymentData = paymentBreakdownData.some((item) => item.value > 0);
 
   return (

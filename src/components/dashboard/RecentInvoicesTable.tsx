@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Invoice } from "@/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
-import { ShimmerTableRows } from "@/components/ui/ShimmerSkeleton";
+import { ShimmerItem } from "@/components/ui/ShimmerSkeleton";
 import { Printer } from "lucide-react";
 
 export interface RecentInvoicesTableProps {
@@ -33,12 +33,16 @@ export function RecentInvoicesTable({
           <h3 className="text-sm font-bold text-white">
             {txt("সাম্প্রতিক পিওএস ইনভয়েস", "Recent POS Invoices")}
           </h3>
-          <p className="text-xs text-slate-400">
-            {txt(
-              `দোকানের সর্বশেষ লেনদেনসমূহ (${recentSales.length} টি দেখানো হচ্ছে)`,
-              `Latest transactions from this store register (${recentSales.length} showing)`
-            )}
-          </p>
+          {loading ? (
+            <ShimmerItem className="h-3.5 w-52 mt-1" rounded="rounded" />
+          ) : (
+            <p className="text-xs text-slate-400">
+              {txt(
+                `দোকানের সর্বশেষ লেনদেনসমূহ (${recentSales.length} টি দেখানো হচ্ছে)`,
+                `Latest transactions from this store register (${recentSales.length} showing)`
+              )}
+            </p>
+          )}
         </div>
         <Link
           href="/dashboard/sales"
@@ -65,7 +69,34 @@ export function RecentInvoicesTable({
           </thead>
           <tbody className="divide-y divide-slate-800">
             {loading ? (
-              <ShimmerTableRows rows={5} cols={8} />
+              Array.from({ length: 5 }).map((_, rIdx) => (
+                <tr key={rIdx} className="border-b border-slate-800/60">
+                  <td className="py-3 px-4">
+                    <ShimmerItem className="h-3.5 w-28" rounded="rounded" />
+                  </td>
+                  <td className="py-3 px-4">
+                    <ShimmerItem className="h-3.5 w-32" rounded="rounded" />
+                  </td>
+                  <td className="py-3 px-4">
+                    <ShimmerItem className="h-3.5 w-28" rounded="rounded" />
+                  </td>
+                  <td className="py-3 px-4">
+                    <ShimmerItem className="h-3.5 w-14" rounded="rounded" />
+                  </td>
+                  <td className="py-3 px-4">
+                    <ShimmerItem className="h-4 w-20" rounded="rounded" />
+                  </td>
+                  <td className="py-3 px-4">
+                    <ShimmerItem className="h-5 w-16" rounded="rounded" />
+                  </td>
+                  <td className="py-3 px-4">
+                    <ShimmerItem className="h-5 w-16" rounded="rounded" />
+                  </td>
+                  <td className="py-3 px-4">
+                    <ShimmerItem className="h-7 w-7 ml-auto" rounded="rounded-lg" />
+                  </td>
+                </tr>
+              ))
             ) : recentSales.length === 0 ? (
               <tr>
                 <td colSpan={8} className="py-8 text-center text-slate-500">
