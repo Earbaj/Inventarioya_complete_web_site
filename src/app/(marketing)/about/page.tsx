@@ -5,9 +5,22 @@ import { LandingNavbar } from "@/components/layout/LandingNavbar";
 import { Footer } from "@/components/layout/Footer";
 import { Boxes, Smartphone, Sparkles, ShoppingCart, ShieldCheck } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
+import { useRedirectIfAuthenticated } from "@/hooks/useRedirectIfAuthenticated";
 
 export default function AboutPage() {
   const { txt } = useLanguage();
+  const { isRedirecting } = useRedirectIfAuthenticated();
+
+  if (isRedirecting) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center transition-colors">
+        <div className="w-9 h-9 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mb-3" />
+        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+          {txt("ড্যাশবোর্ডে নিয়ে যাওয়া হচ্ছে...", "Redirecting to dashboard...")}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-indigo-600 selection:text-white transition-colors">

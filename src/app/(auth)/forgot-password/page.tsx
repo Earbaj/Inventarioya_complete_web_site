@@ -7,11 +7,13 @@ import { Boxes, Mail, ArrowRight, CheckCircle2, AlertCircle, Globe, Sun, Moon } 
 import { AuthService } from "@/lib/api/client";
 import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
+import { useRedirectIfAuthenticated } from "@/hooks/useRedirectIfAuthenticated";
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
   const { locale, toggleLocale, txt } = useLanguage();
   const { isDark, toggleTheme } = useTheme();
+  const { isRedirecting } = useRedirectIfAuthenticated({ blockInitialRender: true });
 
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
@@ -40,6 +42,17 @@ export default function ForgotPasswordPage() {
       setLoading(false);
     }
   };
+
+  if (isRedirecting) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center transition-colors">
+        <div className="w-9 h-9 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mb-3" />
+        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+          {txt("যাচাই করা হচ্ছে...", "Checking session...")}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden transition-colors">

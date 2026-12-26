@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Boxes, Store, User, Mail, Phone, Lock, ArrowRight, AlertCircle, Globe, Sun, Moon } from "lucide-react";
@@ -22,6 +22,30 @@ export default function RegisterPage() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [checkingAuth, setCheckingAuth] = useState(true);
+
+  useEffect(() => {
+    const checkAuth = () => {
+      const token = AuthService.getToken();
+      const existingUser = AuthService.getCurrentUser();
+      if (token && existingUser) {
+        setCheckingAuth(true);
+        const dest =
+          existingUser.role?.toLowerCase() === "superadmin"
+            ? "/superadmin"
+            : "/dashboard";
+        router.replace(dest);
+        return;
+      }
+      setCheckingAuth(false);
+    };
+
+    checkAuth();
+    window.addEventListener("pageshow", checkAuth);
+    return () => {
+      window.removeEventListener("pageshow", checkAuth);
+    };
+  }, [router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,7 +54,7 @@ export default function RegisterPage() {
 
     try {
       await AuthService.register(formData);
-      router.push("/dashboard");
+      router.replace("/dashboard");
     } catch (err: any) {
       setError(
         err?.response?.data?.message ||
@@ -40,6 +64,17 @@ export default function RegisterPage() {
       setLoading(false);
     }
   };
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center transition-colors">
+        <div className="w-9 h-9 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mb-3" />
+        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+          {txt("যাচাই করা হচ্ছে...", "Checking session...")}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden transition-colors">

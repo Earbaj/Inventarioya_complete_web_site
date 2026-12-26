@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Boxes, Lock, Mail, ArrowRight, AlertCircle, Globe, Sun, Moon, Eye, EyeOff } from "lucide-react";
 import { AuthService } from "@/lib/api/client";
+import { clearAuthStorage } from "@/lib/api/authSession";
 import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
 
@@ -17,18 +18,43 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [checkingAuth, setCheckingAuth] = useState(true);
 
   const [showPassword, setShowPassword] = useState(false);
 
-  // Detect session expiration or redirect messages from URL
+  // Redirect already-authenticated users away from /login (including bfcache Back), and detect session expiration
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("session") === "expired") {
-        setError(txt("আপনার লগইন সেশনের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে আবার সাইন ইন করুন।", "Your login session has expired. Please sign in again."));
+    const checkAuth = () => {
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("session") === "expired") {
+          clearAuthStorage();
+          setError(txt("আপনার লগইন সেশনের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে আবার সাইন ইন করুন।", "Your login session has expired. Please sign in again."));
+          setCheckingAuth(false);
+          return;
+        }
+
+        const token = AuthService.getToken();
+        const existingUser = AuthService.getCurrentUser();
+        if (token && existingUser) {
+          setCheckingAuth(true);
+          const dest =
+            existingUser.role?.toLowerCase() === "superadmin"
+              ? "/superadmin"
+              : "/dashboard";
+          router.replace(dest);
+          return;
+        }
       }
-    }
-  }, [txt]);
+      setCheckingAuth(false);
+    };
+
+    checkAuth();
+    window.addEventListener("pageshow", checkAuth);
+    return () => {
+      window.removeEventListener("pageshow", checkAuth);
+    };
+  }, [router, txt]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,7 +72,7 @@ export default function LoginPage() {
       const userRole = (res.user?.role || "").toLowerCase();
 
       if (userRole === "superadmin") {
-        router.push("/superadmin");
+        router.replace("/superadmin");
       } else {
         const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
         const redirectParam = params?.get("redirect");
@@ -56,7 +82,7 @@ export default function LoginPage() {
           !redirectParam!.startsWith("//") &&
           !redirectParam!.startsWith("/\\");
         const target = isSafeRedirect ? redirectParam! : "/dashboard";
-        router.push(target);
+        router.replace(target);
       }
     } catch (err: any) {
       const serverMsg =
@@ -69,6 +95,17 @@ export default function LoginPage() {
       setLoading(false);
     }
   };
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center transition-colors">
+        <div className="w-9 h-9 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mb-3" />
+        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+          {txt("যাচাই করা হচ্ছে...", "Checking session...")}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden transition-colors">

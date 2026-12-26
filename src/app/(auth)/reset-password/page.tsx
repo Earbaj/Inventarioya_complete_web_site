@@ -7,6 +7,7 @@ import { Boxes, KeyRound, Lock, ArrowRight, CheckCircle2, AlertCircle, Globe, Su
 import { AuthService } from "@/lib/api/client";
 import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
+import { useRedirectIfAuthenticated } from "@/hooks/useRedirectIfAuthenticated";
 
 function ResetPasswordForm() {
   const router = useRouter();
@@ -135,6 +136,18 @@ function ResetPasswordForm() {
 export default function ResetPasswordPage() {
   const { locale, toggleLocale, txt } = useLanguage();
   const { isDark, toggleTheme } = useTheme();
+  const { isRedirecting } = useRedirectIfAuthenticated({ blockInitialRender: true });
+
+  if (isRedirecting) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center transition-colors">
+        <div className="w-9 h-9 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mb-3" />
+        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+          {txt("যাচাই করা হচ্ছে...", "Checking session...")}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden transition-colors">
