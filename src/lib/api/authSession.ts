@@ -10,6 +10,12 @@ export const USER_KEY = "inventarioya_user";
 const AUTH_COOKIE_NAME = "inventarioya_auth_token";
 const COOKIE_MAX_AGE_SECONDS = 604800; // 7 days (matches refresh token session window)
 
+function getSecureCookieAttr(): string {
+  return typeof window !== "undefined" && window.location.protocol === "https:"
+    ? "; Secure"
+    : "";
+}
+
 let isRedirectingToLogin = false;
 
 /**
@@ -54,7 +60,7 @@ export function saveAuthSession(data: {
   if (access) {
     localStorage.setItem(ACCESS_TOKEN_KEY, access);
     localStorage.setItem(TOKEN_KEY, data.token || access);
-    document.cookie = `${AUTH_COOKIE_NAME}=${access}; path=/; max-age=${COOKIE_MAX_AGE_SECONDS}; SameSite=Lax`;
+    document.cookie = `${AUTH_COOKIE_NAME}=${access}; path=/; max-age=${COOKIE_MAX_AGE_SECONDS}; SameSite=Lax${getSecureCookieAttr()}`;
   }
 
   if (data.refreshToken) {
@@ -80,7 +86,7 @@ export function clearAuthStorage(): void {
   localStorage.removeItem(REFRESH_TOKEN_KEY);
   localStorage.removeItem(SESSION_ID_KEY);
   localStorage.removeItem(USER_KEY);
-  document.cookie = `${AUTH_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
+  document.cookie = `${AUTH_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax${getSecureCookieAttr()}`;
 }
 
 /**

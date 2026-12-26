@@ -50,7 +50,12 @@ export default function LoginPage() {
       } else {
         const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
         const redirectParam = params?.get("redirect");
-        const target = redirectParam && redirectParam.startsWith("/") ? redirectParam : "/dashboard";
+        const isSafeRedirect =
+          Boolean(redirectParam) &&
+          redirectParam!.startsWith("/") &&
+          !redirectParam!.startsWith("//") &&
+          !redirectParam!.startsWith("/\\");
+        const target = isSafeRedirect ? redirectParam! : "/dashboard";
         router.push(target);
       }
     } catch (err: any) {

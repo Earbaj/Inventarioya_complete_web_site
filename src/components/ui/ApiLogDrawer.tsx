@@ -12,29 +12,10 @@ export function ApiLogDrawer() {
   const [isEnabled, setIsEnabled] = useState(false);
 
   useEffect(() => {
-    // Automatically visible in debug mode (localhost / local dev network), hidden in release mode (production)
-    try {
-      if (typeof window !== "undefined") {
-        const hostname = window.location.hostname;
-        const isLocalhost =
-          hostname === "localhost" ||
-          hostname === "127.0.0.1" ||
-          hostname === "::1" ||
-          hostname === "0.0.0.0" ||
-          hostname.startsWith("192.168.") ||
-          hostname.startsWith("10.") ||
-          hostname.endsWith(".local");
-
-        const isDevEnv = process.env.NODE_ENV === "development";
-        const urlParams = new URLSearchParams(window.location.search);
-        const hasDebugParam = urlParams.get("debug") === "true";
-        const hasDevStorage = localStorage.getItem("inventarioya_dev_drawer") === "true";
-
-        if (isLocalhost || isDevEnv || hasDebugParam || hasDevStorage) {
-          setIsEnabled(true);
-        }
-      }
-    } catch {}
+    // Strictly enable only in local development builds; never expose in production via query params or localStorage
+    if (process.env.NODE_ENV === "development") {
+      setIsEnabled(true);
+    }
 
     const unsubscribe = subscribeToApiLogs((updated) => {
       setLogs([...updated]);

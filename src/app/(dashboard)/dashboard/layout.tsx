@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { Sidebar } from "@/components/layout/Sidebar";
@@ -19,6 +19,16 @@ const RESTRICTED_FREE_ROUTES = [
   "/dashboard/trash",
 ];
 
+const ADMIN_ONLY_ROUTES = [
+  "/dashboard/suppliers",
+  "/dashboard/expenses",
+  "/dashboard/branches",
+  "/dashboard/staff",
+  "/dashboard/ai-advisor",
+  "/dashboard/trash",
+  "/dashboard/subscriptions",
+];
+
 export default function DashboardLayout({
   children,
 }: {
@@ -29,6 +39,7 @@ export default function DashboardLayout({
   const { locale } = useLanguage();
   const [user, setUser] = useState<User | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const hasSyncedMeRef = useRef(false);
 
   useEffect(() => {
     const token = AuthService.getToken();
@@ -43,19 +54,57 @@ export default function DashboardLayout({
 
     // Keep edge/middleware cookie in sync
     if (typeof document !== "undefined" && !document.cookie.includes("inventarioya_auth_token=")) {
-      document.cookie = `inventarioya_auth_token=${token}; path=/; max-age=604800; SameSite=Lax`;
+      const secureAttr = window.location.protocol === "https:" ? "; Secure" : "";
+      document.cookie = `inventarioya_auth_token=${token}; path=/; max-age=604800; SameSite=Lax${secureAttr}`;
     }
 
+    const userRole = currentUser.role?.toLowerCase();
+
     // SuperAdmin role should be in superadmin portal
-    if (currentUser.role?.toLowerCase() === "superadmin") {
+    if (userRole === "superadmin") {
       setIsAuthenticated(false);
       router.replace("/superadmin");
+      return;
+    }
+
+    // Enforce admin-only route guard for managers matching Sidebar visibility
+    const isAdminOnlyRoute = ADMIN_ONLY_ROUTES.some(
+      (route) => pathname === route || pathname.startsWith(`${route}/`)
+    );
+    if (userRole === "manager" && isAdminOnlyRoute) {
+      setIsAuthenticated(false);
+      router.replace("/dashboard");
       return;
     }
 
     setUser(currentUser);
     setIsAuthenticated(true);
     SystemService.pingHealth();
+
+    if (!hasSyncedMeRef.current) {
+      hasSyncedMeRef.current = true;
+      AuthService.getMe()
+        .then((freshUser) => {
+          if (!freshUser) return;
+          const freshRole = freshUser.role?.toLowerCase();
+          if (freshRole === "superadmin") {
+            router.replace("/superadmin");
+            return;
+          }
+          setUser((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  ...freshUser,
+                  shopName: freshUser.shopName || freshUser.name || prev.shopName,
+                }
+              : freshUser
+          );
+        })
+        .catch(() => {
+          // Keep existing cached session if background sync fails
+        });
+    }
   }, [router, pathname]);
 
   // While authenticating, NEVER expose dashboard UI or child components to unauthenticated visitors

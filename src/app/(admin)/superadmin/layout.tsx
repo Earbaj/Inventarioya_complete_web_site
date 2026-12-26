@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -27,6 +27,7 @@ export default function SuperAdminLayout({
   const [user, setUser] = useState<any>(null);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const hasSyncedMeRef = useRef(false);
 
   useEffect(() => {
     const token = AuthService.getToken();
@@ -46,11 +47,28 @@ export default function SuperAdminLayout({
 
     // Keep edge/middleware cookie in sync
     if (typeof document !== "undefined" && !document.cookie.includes("inventarioya_auth_token=")) {
-      document.cookie = `inventarioya_auth_token=${token}; path=/; max-age=604800; SameSite=Lax`;
+      const secureAttr = window.location.protocol === "https:" ? "; Secure" : "";
+      document.cookie = `inventarioya_auth_token=${token}; path=/; max-age=604800; SameSite=Lax${secureAttr}`;
     }
 
     setUser(currentUser);
     setIsAuthenticated(true);
+
+    if (!hasSyncedMeRef.current) {
+      hasSyncedMeRef.current = true;
+      AuthService.getMe()
+        .then((freshUser) => {
+          if (!freshUser) return;
+          if (freshUser.role?.toLowerCase() !== "superadmin") {
+            router.replace("/dashboard");
+            return;
+          }
+          setUser((prev: any) => (prev ? { ...prev, ...freshUser } : freshUser));
+        })
+        .catch(() => {
+          // Keep existing cached session if background sync fails
+        });
+    }
   }, [router, pathname]);
 
   if (!isAuthenticated) {

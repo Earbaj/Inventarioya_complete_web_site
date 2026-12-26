@@ -90,7 +90,15 @@ export function downloadCsvFile(data: any[], filename: string) {
       .map((header) => {
         let val = obj[header];
         if (typeof val === "object" && val !== null) val = JSON.stringify(val);
-        const str = String(val ?? "").replace(/"/g, '""');
+        let str = String(val ?? "");
+        // Neutralize spreadsheet formula injection while preserving valid negative numbers
+        if (
+          /^[=+@\t\r]/.test(str) ||
+          (/^-[^\d]/.test(str) || str === "-")
+        ) {
+          str = `'${str}`;
+        }
+        str = str.replace(/"/g, '""');
         return `"${str}"`;
       })
       .join(",")
@@ -105,6 +113,7 @@ export function downloadCsvFile(data: any[], filename: string) {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function extractPersonName(user: any, fallbackShopName?: string): string {

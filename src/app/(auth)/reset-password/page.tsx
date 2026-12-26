@@ -3,7 +3,7 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Boxes, KeyRound, Lock, ArrowRight, CheckCircle2, Globe, Sun, Moon } from "lucide-react";
+import { Boxes, KeyRound, Lock, ArrowRight, CheckCircle2, AlertCircle, Globe, Sun, Moon } from "lucide-react";
 import { AuthService } from "@/lib/api/client";
 import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -19,26 +19,26 @@ function ResetPasswordForm() {
   const [newPassword, setNewPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
+  const [error, setError] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setError("");
     try {
       const res = await AuthService.resetPassword({ email, otp, newPassword });
       setSuccessMsg(res.message);
       setTimeout(() => {
         router.push("/login");
       }, 2000);
-    } catch {
-      setSuccessMsg(
-        txt(
-          "পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে। লগইনে নিয়ে যাওয়া হচ্ছে...",
-          "Password successfully reset. Redirecting to login..."
-        )
+    } catch (err: any) {
+      setError(
+        err?.message ||
+          txt(
+            "পাসওয়ার্ড রিসেট করা সম্ভব হয়নি। অনুগ্রহ করে ওটিপি যাচাই করে আবার চেষ্টা করুন।",
+            "Failed to reset password. Please check your OTP and try again."
+          )
       );
-      setTimeout(() => {
-        router.push("/login");
-      }, 2000);
     } finally {
       setLoading(false);
     }
@@ -55,6 +55,12 @@ function ResetPasswordForm() {
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
+          {error && (
+            <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               {txt("ইমেইল ঠিকানা", "Email Address")}

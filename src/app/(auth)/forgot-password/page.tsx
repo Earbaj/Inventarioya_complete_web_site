@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Boxes, Mail, ArrowRight, CheckCircle2, Globe, Sun, Moon } from "lucide-react";
+import { Boxes, Mail, ArrowRight, CheckCircle2, AlertCircle, Globe, Sun, Moon } from "lucide-react";
 import { AuthService } from "@/lib/api/client";
 import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -16,26 +16,26 @@ export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
+  const [error, setError] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setError("");
     try {
       const res = await AuthService.forgotPassword({ email });
       setSuccessMsg(res.message);
       setTimeout(() => {
         router.push(`/reset-password?email=${encodeURIComponent(email)}`);
       }, 2000);
-    } catch {
-      setSuccessMsg(
-        txt(
-          "আপনার ইমেইল ঠিকানায় ভেরিফিকেশন ওটিপি পাঠানো হয়েছে।",
-          "Verification OTP dispatched to your email address."
-        )
+    } catch (err: any) {
+      setError(
+        err?.message ||
+          txt(
+            "ওটিপি পাঠানো সম্ভব হয়নি। অনুগ্রহ করে ইমেইল যাচাই করে আবার চেষ্টা করুন।",
+            "Failed to send OTP. Please check your email and try again."
+          )
       );
-      setTimeout(() => {
-        router.push(`/reset-password?email=${encodeURIComponent(email)}`);
-      }, 2000);
     } finally {
       setLoading(false);
     }
@@ -102,6 +102,12 @@ export default function ForgotPasswordPage() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
+              {error && (
+                <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   {txt("নিবন্ধিত ইমেইল", "Registered Email")}

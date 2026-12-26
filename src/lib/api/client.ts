@@ -56,6 +56,72 @@ import {
   ProcessReturnPayload,
 } from "@/types";
 
+const IS_DEV = process.env.NODE_ENV !== "production";
+const SENSITIVE_KEY_PATTERN =
+  /^(authorization|password|newpassword|currentpassword|oldpassword|token|accesstoken|refreshtoken|secret)$/i;
+
+function redactSensitiveData(value: unknown, seen = new WeakSet<object>()): unknown {
+  if (value === null || value === undefined) return value;
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        return redactSensitiveData(parsed, seen);
+      } catch {
+        if (/password|token|authorization/i.test(value)) {
+          return "[REDACTED]";
+        }
+      }
+    }
+    return value;
+  }
+
+  if (typeof value !== "object") return value;
+
+  // Handle AxiosHeaders or objects exposing toJSON()
+  const rawObj = value as any;
+  if (typeof rawObj.toJSON === "function" && !(value instanceof Date)) {
+    try {
+      const jsonVal = rawObj.toJSON();
+      if (jsonVal && typeof jsonVal === "object" && jsonVal !== value) {
+        return redactSensitiveData(jsonVal, seen);
+      }
+    } catch {
+      // Fall through to standard object traversal
+    }
+  }
+
+  if (value instanceof FormData) {
+    return "[FormData]";
+  }
+
+  if (seen.has(rawObj)) return "[Circular]";
+  seen.add(rawObj);
+
+  if (Array.isArray(value)) {
+    return value.map((item) => redactSensitiveData(item, seen));
+  }
+
+  const redacted: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(rawObj)) {
+    if (SENSITIVE_KEY_PATTERN.test(key)) {
+      redacted[key] = "[REDACTED]";
+    } else {
+      redacted[key] = redactSensitiveData(val, seen);
+    }
+  }
+  return redacted;
+}
+
+function extractApiErrorMessage(err: any, fallback: string): string {
+  const raw = err?.response?.data?.message || err?.response?.data?.error;
+  if (Array.isArray(raw)) return raw.join(", ");
+  if (typeof raw === "string" && raw.trim()) return raw;
+  return err?.message || fallback;
+}
+
 // Single shared refresh promise lock so concurrent 401s trigger only ONE /api/auth/refresh call
 let refreshPromise: Promise<string> | null = null;
 
@@ -87,21 +153,23 @@ async function performTokenRefresh(): Promise<string> {
     sessionId: data.sessionId,
   });
 
-  const entry: ApiLogEntry = {
-    id: "log_" + Date.now() + "_" + Math.random().toString(36).substr(2, 5),
-    timestamp: new Date().toLocaleTimeString(),
-    method: "POST",
-    url: ApiEndpoints.refresh,
-    status: response.status,
-    responseData: {
-      sessionId: data.sessionId,
-      expiresIn: data.expiresIn,
-      refreshExpiresIn: data.refreshExpiresIn,
-    },
-  };
-  apiLogs.unshift(entry);
-  if (apiLogs.length > 60) apiLogs.pop();
-  notifyLogListeners();
+  if (IS_DEV) {
+    const entry: ApiLogEntry = {
+      id: "log_" + Date.now() + "_" + Math.random().toString(36).substr(2, 5),
+      timestamp: new Date().toLocaleTimeString(),
+      method: "POST",
+      url: ApiEndpoints.refresh,
+      status: response.status,
+      responseData: {
+        sessionId: data.sessionId,
+        expiresIn: data.expiresIn,
+        refreshExpiresIn: data.refreshExpiresIn,
+      },
+    };
+    apiLogs.unshift(entry);
+    if (apiLogs.length > 60) apiLogs.pop();
+    notifyLogListeners();
+  }
 
   return newAccessToken;
 }
@@ -201,23 +269,27 @@ apiClient.interceptors.request.use(
       }
     }
 
-    console.log(
-      `%c🚀 [API REQUEST] ${config.method?.toUpperCase()} ${config.url}`,
-      "background: #4f46e5; color: white; font-weight: bold; padding: 2px 8px; border-radius: 4px;",
-      {
-        url: config.url,
-        method: config.method,
-        headers: config.headers,
-        data: config.data,
-        params: config.params,
-      }
-    );
+    if (IS_DEV) {
+      console.log(
+        `%c🚀 [API REQUEST] ${config.method?.toUpperCase()} ${config.url}`,
+        "background: #4f46e5; color: white; font-weight: bold; padding: 2px 8px; border-radius: 4px;",
+        {
+          url: config.url,
+          method: config.method,
+          headers: redactSensitiveData(config.headers),
+          data: redactSensitiveData(config.data),
+          params: config.params,
+        }
+      );
+    }
 
     return config;
   },
   (error) => {
     clearSlowRequestTimer(error?.config);
-    console.error("%c[API REQUEST SETUP ERROR]", "background: #ef4444; color: white; font-weight: bold; padding: 2px 8px; border-radius: 4px;", error);
+    if (IS_DEV) {
+      console.error("%c[API REQUEST SETUP ERROR]", "background: #ef4444; color: white; font-weight: bold; padding: 2px 8px; border-radius: 4px;", error);
+    }
     return Promise.reject(error);
   }
 );
@@ -228,26 +300,29 @@ apiClient.interceptors.response.use(
     clearSlowRequestTimer(response.config);
     const durationMs = Date.now() - ((response.config as any).__startTime || Date.now());
 
-    console.log(
-      `%c✅ [API RESPONSE SUCCESS] ${response.config.method?.toUpperCase()} ${response.config.url} (${response.status}) [${durationMs}ms]`,
-      "background: #10b981; color: white; font-weight: bold; padding: 2px 8px; border-radius: 4px;",
-      response.data
-    );
-    console.log("Response JSON String:", JSON.stringify(response.data, null, 2));
+    if (IS_DEV) {
+      const safeResponseData = redactSensitiveData(response.data);
+      console.log(
+        `%c✅ [API RESPONSE SUCCESS] ${response.config.method?.toUpperCase()} ${response.config.url} (${response.status}) [${durationMs}ms]`,
+        "background: #10b981; color: white; font-weight: bold; padding: 2px 8px; border-radius: 4px;",
+        safeResponseData
+      );
+      console.log("Response JSON String:", JSON.stringify(safeResponseData, null, 2));
 
-    const entry: ApiLogEntry = {
-      id: "log_" + Date.now() + "_" + Math.random().toString(36).substr(2, 5),
-      timestamp: new Date().toLocaleTimeString(),
-      method: response.config.method?.toUpperCase() || "GET",
-      url: response.config.url || "",
-      status: response.status,
-      requestData: response.config.data,
-      responseData: response.data,
-      durationMs,
-    };
-    apiLogs.unshift(entry);
-    if (apiLogs.length > 60) apiLogs.pop();
-    notifyLogListeners();
+      const entry: ApiLogEntry = {
+        id: "log_" + Date.now() + "_" + Math.random().toString(36).substr(2, 5),
+        timestamp: new Date().toLocaleTimeString(),
+        method: response.config.method?.toUpperCase() || "GET",
+        url: response.config.url || "",
+        status: response.status,
+        requestData: redactSensitiveData(response.config.data),
+        responseData: safeResponseData,
+        durationMs,
+      };
+      apiLogs.unshift(entry);
+      if (apiLogs.length > 60) apiLogs.pop();
+      notifyLogListeners();
+    }
 
     return response;
   },
@@ -255,35 +330,38 @@ apiClient.interceptors.response.use(
     clearSlowRequestTimer(error?.config);
     const durationMs = Date.now() - ((error.config as any)?.__startTime || Date.now());
 
-    console.error(
-      `%c❌ [API RESPONSE ERROR] ${error.config?.method?.toUpperCase()} ${error.config?.url} (${error.response?.status || "NO_RESPONSE"}) [${durationMs}ms]`,
-      "background: #ef4444; color: white; font-weight: bold; padding: 2px 8px; border-radius: 4px;",
-      {
-        status: error.response?.status,
-        statusText: error.response?.statusText,
-        url: error.config?.url,
-        message: error.message,
-        responseData: error.response?.data,
+    if (IS_DEV) {
+      const safeErrorData = redactSensitiveData(error.response?.data);
+      console.error(
+        `%c❌ [API RESPONSE ERROR] ${error.config?.method?.toUpperCase()} ${error.config?.url} (${error.response?.status || "NO_RESPONSE"}) [${durationMs}ms]`,
+        "background: #ef4444; color: white; font-weight: bold; padding: 2px 8px; border-radius: 4px;",
+        {
+          status: error.response?.status,
+          statusText: error.response?.statusText,
+          url: error.config?.url,
+          message: error.message,
+          responseData: safeErrorData,
+        }
+      );
+      if (error.response?.data) {
+        console.error("Error Response JSON String:", JSON.stringify(safeErrorData, null, 2));
       }
-    );
-    if (error.response?.data) {
-      console.error("Error Response JSON String:", JSON.stringify(error.response.data, null, 2));
-    }
 
-    const entry: ApiLogEntry = {
-      id: "log_" + Date.now() + "_" + Math.random().toString(36).substr(2, 5),
-      timestamp: new Date().toLocaleTimeString(),
-      method: error.config?.method?.toUpperCase() || "GET",
-      url: error.config?.url || "",
-      status: error.response?.status || 0,
-      requestData: error.config?.data,
-      responseData: error.response?.data,
-      error: error.message,
-      durationMs,
-    };
-    apiLogs.unshift(entry);
-    if (apiLogs.length > 60) apiLogs.pop();
-    notifyLogListeners();
+      const entry: ApiLogEntry = {
+        id: "log_" + Date.now() + "_" + Math.random().toString(36).substr(2, 5),
+        timestamp: new Date().toLocaleTimeString(),
+        method: error.config?.method?.toUpperCase() || "GET",
+        url: error.config?.url || "",
+        status: error.response?.status || 0,
+        requestData: redactSensitiveData(error.config?.data),
+        responseData: safeErrorData,
+        error: error.message,
+        durationMs,
+      };
+      apiLogs.unshift(entry);
+      if (apiLogs.length > 60) apiLogs.pop();
+      notifyLogListeners();
+    }
 
     const originalRequest = error.config as (AxiosRequestConfig & { _retry?: boolean }) | undefined;
     const status = error.response?.status;
@@ -690,8 +768,8 @@ export const AuthService = {
     try {
       const res = await apiClient.post(ApiEndpoints.forgotPassword, payload);
       return res.data;
-    } catch {
-      return { message: "6-digit OTP verification code has been dispatched to your email address.", success: true };
+    } catch (err: any) {
+      throw new Error(extractApiErrorMessage(err, "Failed to send OTP. Please try again."));
     }
   },
 
@@ -699,8 +777,8 @@ export const AuthService = {
     try {
       const res = await apiClient.post(ApiEndpoints.resetPassword, payload);
       return res.data;
-    } catch {
-      return { message: "Password updated successfully. You can now login.", success: true };
+    } catch (err: any) {
+      throw new Error(extractApiErrorMessage(err, "Failed to reset password. Please check your OTP."));
     }
   },
 
@@ -744,9 +822,8 @@ export const AuthService = {
       const res = await apiClient.delete(ApiEndpoints.deleteAccount);
       await this.logout();
       return res.data;
-    } catch {
-      await this.logout();
-      return { message: "Account deleted successfully." };
+    } catch (err: any) {
+      throw new Error(extractApiErrorMessage(err, "Failed to delete account."));
     }
   },
 
@@ -911,19 +988,19 @@ export const DashboardService = {
       return res.data?.data || res.data;
     } catch {
       return {
-        totalRegisteredShops: 5,
+        totalRegisteredShops: 0,
         totalManagersCount: 0,
-        freeTierShopsCount: 4,
-        premiumTierShopsCount: 1,
+        freeTierShopsCount: 0,
+        premiumTierShopsCount: 0,
         pendingPaymentRequestsCount: 0,
-        totalSubscriptionRevenue: "1000",
-        platformTotalItems: 14,
-        platformTotalSales: 27,
-        totalShops: 5,
-        activeSubscriptions: 1,
+        totalSubscriptionRevenue: "0",
+        platformTotalItems: 0,
+        platformTotalSales: 0,
+        totalShops: 0,
+        activeSubscriptions: 0,
         pendingVerifications: 0,
-        totalPlatformRevenue: 1000,
-        monthlyGrowthRate: 20,
+        totalPlatformRevenue: 0,
+        monthlyGrowthRate: 0,
       };
     }
   },
@@ -1248,15 +1325,16 @@ export const ReturnsService = {
         })),
         meta,
       };
-    } catch (error: any) {
-      console.warn("Using mock returns list fallback:", error?.message);
+    } catch {
       return {
-        data: mockReturnsList,
+        data: [],
         meta: {
-          total: mockReturnsList.length,
-          page: 1,
-          limit: 10,
+          total: 0,
+          page: params?.page || 1,
+          limit: params?.limit || 50,
           totalPages: 1,
+          hasNextPage: false,
+          hasPrevPage: false,
         },
       };
     }
@@ -1267,9 +1345,9 @@ export const InventoryService = {
   async getCategories(): Promise<Category[]> {
     try {
       const res = await apiClient.get(ApiEndpoints.categories, { params: { limit: 100 } });
-      return res.data?.data || res.data || mockCategories;
+      return res.data?.data || res.data || [];
     } catch {
-      return mockCategories;
+      return [];
     }
   },
 
@@ -1277,8 +1355,8 @@ export const InventoryService = {
     try {
       const res = await apiClient.post(ApiEndpoints.categories, payload);
       return res.data;
-    } catch {
-      return { id: "cat_" + Date.now(), name: payload.name, description: payload.description, itemCount: 0 };
+    } catch (err: any) {
+      throw new Error(extractApiErrorMessage(err, "Failed to create category."));
     }
   },
 
@@ -1301,7 +1379,7 @@ export const InventoryService = {
         ? [...res.data.data]
         : Array.isArray(res.data)
         ? [...res.data]
-        : [...mockProducts];
+        : [];
 
       // Auto-paginate all remaining items if fetchAll is true OR if called without explicit single page
       const shouldFetchAll = params?.fetchAll !== false && (!params?.page || params?.fetchAll === true);
@@ -1363,7 +1441,7 @@ export const InventoryService = {
         };
       });
     } catch {
-      return mockProducts;
+      return [];
     }
   },
 
@@ -1424,8 +1502,8 @@ export const InventoryService = {
         headers: { "Content-Type": "multipart/form-data" },
       });
       return res.data;
-    } catch {
-      return { success: true, importedCount: 15, message: "15 items imported successfully into inventory." };
+    } catch (err: any) {
+      throw new Error(extractApiErrorMessage(err, "Failed to import CSV."));
     }
   },
 
@@ -1786,9 +1864,9 @@ export const ExpensesService = {
       const res = await apiClient.get(ApiEndpoints.expenses, {
         params: { limit: params?.limit || 100, page: params?.page || 1, search: params?.search },
       });
-      return res.data?.data || res.data || mockExpenses;
+      return res.data?.data || res.data || [];
     } catch {
-      return mockExpenses;
+      return [];
     }
   },
 
@@ -1796,15 +1874,8 @@ export const ExpensesService = {
     try {
       const res = await apiClient.post(ApiEndpoints.expenses, payload);
       return res.data;
-    } catch {
-      return {
-        id: "exp_" + Date.now(),
-        title: payload.title || "Shop Expense",
-        category: payload.category || "Other",
-        amount: payload.amount || 0,
-        date: payload.date || new Date().toISOString().split("T")[0],
-        note: payload.note,
-      };
+    } catch (err: any) {
+      throw new Error(extractApiErrorMessage(err, "Failed to create expense."));
     }
   },
 
@@ -1812,8 +1883,8 @@ export const ExpensesService = {
     try {
       const res = await apiClient.delete(ApiEndpoints.expenseById(id));
       return res.data;
-    } catch {
-      return { success: true };
+    } catch (err: any) {
+      throw new Error(extractApiErrorMessage(err, "Failed to delete expense."));
     }
   },
 };
@@ -1882,9 +1953,9 @@ export const SuppliersService = {
       if (Array.isArray(list)) {
         return list.map(formatSupplier);
       }
-      return mockSuppliers;
+      return [];
     } catch {
-      return mockSuppliers;
+      return [];
     }
   },
 
@@ -1910,9 +1981,9 @@ export const SuppliersService = {
       if (Array.isArray(list)) {
         return list.map(formatPurchaseOrder);
       }
-      return mockPurchaseOrders;
+      return [];
     } catch {
-      return mockPurchaseOrders;
+      return [];
     }
   },
 
@@ -1952,9 +2023,9 @@ export const BranchesService = {
   async getBranches(): Promise<Branch[]> {
     try {
       const res = await apiClient.get(ApiEndpoints.branches);
-      return res.data?.data || res.data || mockBranches;
+      return res.data?.data || res.data || [];
     } catch {
-      return mockBranches;
+      return [];
     }
   },
 
@@ -1962,15 +2033,8 @@ export const BranchesService = {
     try {
       const res = await apiClient.post(ApiEndpoints.branches, payload);
       return res.data;
-    } catch {
-      return {
-        id: "br_" + Date.now(),
-        name: payload.name || "Branch Outlet",
-        address: payload.address || "Location",
-        phone: payload.phone || "+880 1700-000000",
-        managerName: payload.managerName,
-        isMainBranch: false,
-      };
+    } catch (err: any) {
+      throw new Error(extractApiErrorMessage(err, "Failed to create branch."));
     }
   },
 };
@@ -2039,9 +2103,9 @@ export const StaffService = {
       if (Array.isArray(list)) {
         return list.map(formatStaff);
       }
-      return mockStaff;
+      return [];
     } catch {
-      return mockStaff;
+      return [];
     }
   },
 
@@ -2251,7 +2315,7 @@ export const SubscriptionsService = {
   async getPackages(): Promise<SubscriptionPackage[]> {
     try {
       const res = await apiClient.get(ApiEndpoints.subscriptionPackages);
-      const rawList = res.data?.data || res.data || mockPackages;
+      const rawList = res.data?.data || res.data || [];
       if (Array.isArray(rawList)) {
         return rawList.map((p: any) => {
           let features: string[] = Array.isArray(p.features) ? p.features : [];
@@ -2331,18 +2395,18 @@ export const SubscriptionsService = {
           };
         });
       }
-      return mockPackages;
+      return [];
     } catch {
-      return mockPackages;
+      return [];
     }
   },
 
   async getPaymentInfo(): Promise<PaymentInfo> {
     try {
       const res = await apiClient.get(ApiEndpoints.paymentInfo);
-      return res.data?.data || res.data || mockPaymentInfo;
+      return res.data?.data || res.data || ({} as PaymentInfo);
     } catch {
-      return mockPaymentInfo;
+      return {} as PaymentInfo;
     }
   },
 
@@ -2367,10 +2431,10 @@ export const SubscriptionsService = {
         ? res.data.data
         : Array.isArray(res.data)
         ? res.data
-        : mockManualPayments;
+        : [];
       return rawList.map((item: any) => normalizePaymentSubmission(item));
     } catch {
-      return mockManualPayments.map((item) => normalizePaymentSubmission(item));
+      return [];
     }
   },
 
@@ -2382,12 +2446,10 @@ export const SubscriptionsService = {
         ? res.data.data
         : Array.isArray(res.data)
         ? res.data
-        : mockManualPayments.filter((p) => p.status === "pending");
+        : [];
       return rawList.map((item: any) => normalizePaymentSubmission(item));
     } catch {
-      return mockManualPayments
-        .filter((p) => p.status === "pending")
-        .map((item) => normalizePaymentSubmission(item));
+      return [];
     }
   },
 
@@ -2395,8 +2457,8 @@ export const SubscriptionsService = {
     try {
       const res = await apiClient.patch(ApiEndpoints.approvePayment(id));
       return res.data;
-    } catch {
-      return { success: true, message: "Payment approved and shop plan upgraded." };
+    } catch (err: any) {
+      throw new Error(extractApiErrorMessage(err, "Failed to approve payment."));
     }
   },
 
@@ -2404,35 +2466,26 @@ export const SubscriptionsService = {
     try {
       const res = await apiClient.patch(ApiEndpoints.rejectPayment(id));
       return res.data;
-    } catch {
-      return { success: true, message: "Payment rejected." };
+    } catch (err: any) {
+      throw new Error(extractApiErrorMessage(err, "Failed to reject payment."));
     }
   },
 
   async getAdminShops(): Promise<Shop[]> {
     try {
       const res = await apiClient.get(ApiEndpoints.adminShops, { params: { limit: 100 } });
-      return res.data?.data || res.data || mockShopsList;
+      return res.data?.data || res.data || [];
     } catch {
-      return mockShopsList;
+      return [];
     }
   },
 
   async deleteAdminShop(id: string): Promise<any> {
     try {
       const res = await apiClient.delete(ApiEndpoints.adminShopDelete(id));
-      const index = mockShopsList.findIndex((s) => s.id === id || s.shopId === id);
-      if (index !== -1) {
-        mockShopsList.splice(index, 1);
-      }
       return res.data;
     } catch (err: any) {
-      const index = mockShopsList.findIndex((s) => s.id === id || s.shopId === id);
-      if (index !== -1) {
-        mockShopsList.splice(index, 1);
-        return { message: "Shop deleted successfully (offline/mock mode)." };
-      }
-      throw new Error(err.response?.data?.message || err.message || "Failed to delete shop");
+      throw new Error(extractApiErrorMessage(err, "Failed to delete shop"));
     }
   },
 
@@ -2488,9 +2541,9 @@ export const TrashService = {
   async getTrash(): Promise<TrashItem[]> {
     try {
       const res = await apiClient.get(ApiEndpoints.trash, { params: { limit: 100 } });
-      return res.data?.data || res.data || mockTrashItems;
+      return res.data?.data || res.data || [];
     } catch {
-      return mockTrashItems;
+      return [];
     }
   },
 
@@ -2498,8 +2551,8 @@ export const TrashService = {
     try {
       const res = await apiClient.post(ApiEndpoints.trashRestore(entityType, id));
       return res.data;
-    } catch {
-      return { success: true, message: `Restored ${entityType} successfully.` };
+    } catch (err: any) {
+      throw new Error(extractApiErrorMessage(err, `Failed to restore ${entityType}.`));
     }
   },
 
@@ -2507,8 +2560,8 @@ export const TrashService = {
     try {
       const res = await apiClient.delete(ApiEndpoints.trashPermanent(entityType, id));
       return res.data;
-    } catch {
-      return { success: true, message: `Permanently deleted ${entityType}.` };
+    } catch (err: any) {
+      throw new Error(extractApiErrorMessage(err, `Failed to permanently delete ${entityType}.`));
     }
   },
 
@@ -2516,8 +2569,8 @@ export const TrashService = {
     try {
       const res = await apiClient.delete(ApiEndpoints.trashEmpty);
       return res.data;
-    } catch {
-      return { success: true, message: "Recycle bin emptied completely." };
+    } catch (err: any) {
+      throw new Error(extractApiErrorMessage(err, "Failed to empty recycle bin."));
     }
   },
 
@@ -2525,8 +2578,8 @@ export const TrashService = {
     try {
       const res = await apiClient.delete(ApiEndpoints.auditLogsCleanup(days));
       return res.data;
-    } catch {
-      return { success: true, message: `Cleaned audit logs older than ${days} days.` };
+    } catch (err: any) {
+      throw new Error(extractApiErrorMessage(err, "Failed to clean up audit logs."));
     }
   },
 };
