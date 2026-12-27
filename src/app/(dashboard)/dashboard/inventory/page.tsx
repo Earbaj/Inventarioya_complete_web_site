@@ -51,6 +51,7 @@ export default function InventoryPage() {
   const [deletingProduct, setDeletingProduct] = useState<ProductItem | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isSubmittingRef = useRef(false);
+  const editingOriginalStockRef = useRef<number | undefined>(undefined);
   const [actionError, setActionError] = useState<string | null>(null);
 
   // নতুন পণ্য ফর্ম স্টেট
@@ -122,8 +123,11 @@ export default function InventoryPage() {
     setIsSubmitting(true);
     setActionError(null);
     try {
-      const updated = await InventoryService.updateProduct(editingProduct.id, editingProduct);
+      const updated = await InventoryService.updateProduct(editingProduct.id, editingProduct, {
+        previousStock: editingOriginalStockRef.current,
+      });
       setProducts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      editingOriginalStockRef.current = undefined;
       setEditingProduct(null);
     } catch (err: any) {
       console.error("Failed to update product", err);
@@ -172,9 +176,9 @@ export default function InventoryPage() {
         setImportStatus("");
         loadData();
       }, 1200);
-    } catch (err) {
+    } catch (err: any) {
       console.error("CSV import error", err);
-      setImportStatus("Failed to process CSV file.");
+      setImportStatus(err?.message || "Failed to process CSV file.");
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
@@ -226,6 +230,7 @@ export default function InventoryPage() {
             canDeleteProducts={canDeleteProducts}
             onEditProduct={(p) => {
               setActionError(null);
+              editingOriginalStockRef.current = Number(p.stockQuantity ?? 0);
               setEditingProduct(p);
             }}
             onDeleteProduct={(p) => {
@@ -273,6 +278,7 @@ export default function InventoryPage() {
           isSubmitting={isSubmitting}
           actionError={actionError}
           onClose={() => {
+            editingOriginalStockRef.current = undefined;
             setEditingProduct(null);
             setActionError(null);
           }}

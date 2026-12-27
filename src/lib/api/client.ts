@@ -1579,18 +1579,103 @@ export const InventoryService = {
     }
   },
 
-  async importCsv(formData: FormData): Promise<{ success: boolean; importedCount: number; message: string }> {
+  async importCsv(input: FormData | File): Promise<{ success: boolean; importedCount: number; message: string }> {
     try {
-      const res = await apiClient.post(ApiEndpoints.importCsv, formData, {
-        headers: { "Content-Type": "multipart/form-data" },
+      const file =
+        input instanceof FormData
+          ? (input.get("file") as File | null)
+          : input;
+
+      if (!file) {
+        throw new Error("Please select a valid CSV file.");
+      }
+
+      const rawText = (await file.text()).replace(/^\uFEFF/, "");
+      const lines = rawText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      if (lines.length <= 1) {
+        throw new Error("CSV file must contain a header row and at least one product row.");
+      }
+
+      // Normalize common header aliases (export/UI format -> backend DTO format)
+      const headerMap: Record<string, string> = {
+        name: "name",
+        productname: "name",
+        sku: "sku",
+        code: "sku",
+        category: "category",
+        categoryname: "category",
+        sellprice: "sellPrice",
+        sellingprice: "sellPrice",
+        buyprice: "buyPrice",
+        costprice: "buyPrice",
+        stockquantity: "stockQuantity",
+        stock: "stockQuantity",
+        quantity: "stockQuantity",
+        unit: "unit",
+        lowstockthreshold: "lowStockThreshold",
+        minstockalert: "lowStockThreshold",
+        reorderlevel: "lowStockThreshold",
+      };
+
+      const normalizedHeaders = lines[0].split(",").map((h) => {
+        const cleaned = h.trim().replace(/^["']|["']$/g, "");
+        const key = cleaned.toLowerCase().replace(/[^a-z0-9]/g, "");
+        return headerMap[key] || cleaned;
       });
-      return res.data;
+      const normalizedCsv = [normalizedHeaders.join(","), ...lines.slice(1)].join("\n");
+
+      const res = await apiClient.post(ApiEndpoints.importCsv, {
+        csvContent: normalizedCsv,
+      });
+      const data = res.data || {};
+      return {
+        success: true,
+        importedCount: Number(data.successCount ?? data.importedCount ?? 0),
+        message: data.message || "Items imported successfully.",
+      };
     } catch (err: any) {
       throw new Error(extractApiErrorMessage(err, "Failed to import CSV."));
     }
   },
 
-  async updateProduct(id: string, payload: Partial<ProductItem>): Promise<ProductItem> {
+  async adjustStock(id: string, adjustment: number): Promise<ProductItem> {
+    try {
+      const safeAdj = Number(adjustment.toFixed(3));
+      const res = await apiClient.patch(ApiEndpoints.itemStockById(id), {
+        adjustment: safeAdj,
+      });
+      const raw = res.data?.data || res.data || {};
+      const costPrice = Number(raw.buyPrice ?? raw.costPrice ?? 0);
+      const sellingPrice = Number(raw.sellPrice ?? raw.sellingPrice ?? 0);
+      const stockQuantity = Number(raw.stockQuantity ?? 0);
+      const minStockAlert = Number(raw.lowStockThreshold ?? raw.reorderLevel ?? 5);
+      const categoryName = raw.category || raw.categoryName || "General";
+
+      return {
+        id: raw.id || id,
+        name: raw.name || "Unnamed Item",
+        sku: (raw.sku && raw.sku.trim() !== "") ? raw.sku.trim() : "",
+        code: raw.code || raw.sku || "",
+        costPrice,
+        sellingPrice,
+        stockQuantity,
+        minStockAlert,
+        lowStockThreshold: minStockAlert,
+        unit: raw.unit || "Piece",
+        categoryName,
+        category: categoryName,
+        isLowStock: raw.isLowStock !== undefined ? Boolean(raw.isLowStock) : stockQuantity <= minStockAlert,
+      };
+    } catch (err: any) {
+      throw new Error(extractApiErrorMessage(err, "Failed to adjust stock."));
+    }
+  },
+
+  async updateProduct(
+    id: string,
+    payload: Partial<ProductItem>,
+    options?: { previousStock?: number }
+  ): Promise<ProductItem> {
     try {
       const sellPrice = Math.max(0, Number(payload.sellingPrice ?? (payload as any).sellPrice) || 0);
       const buyPrice = Math.max(0, Number(payload.costPrice ?? (payload as any).buyPrice) || 0);
@@ -1605,7 +1690,6 @@ export const InventoryService = {
         category: (payload as any).category || payload.categoryName || "General",
         sellPrice,
         buyPrice,
-        stockQuantity,
         unit: payload.unit || "Piece",
         lowStockThreshold,
         reorderLevel,
@@ -1618,7 +1702,23 @@ export const InventoryService = {
         res = await apiClient.patch(ApiEndpoints.itemById(id), backendPayload);
       }
 
-      const raw = res.data?.data || res.data || {};
+      let raw = res.data?.data || res.data || {};
+      const currentServerStock = Number(raw.stockQuantity ?? 0);
+      const baselineStock =
+        options?.previousStock !== undefined
+          ? Number(options.previousStock)
+          : currentServerStock;
+      const desiredStock = Math.max(0, Number(payload.stockQuantity ?? baselineStock));
+      const diff = Number((desiredStock - baselineStock).toFixed(3));
+
+      if (Number.isFinite(diff) && diff !== 0) {
+        const stockRes = await apiClient.patch(ApiEndpoints.itemStockById(id), {
+          adjustment: diff,
+        });
+        const stockRaw = stockRes.data?.data || stockRes.data || {};
+        raw = { ...raw, ...stockRaw };
+      }
+
       const categoryName = raw.category || raw.categoryName || payload.categoryName || payload.category || "General";
       const costPrice = Number(raw.buyPrice ?? raw.costPrice ?? buyPrice);
       const sellingPrice = Number(raw.sellPrice ?? raw.sellingPrice ?? sellPrice);

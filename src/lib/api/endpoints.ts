@@ -65,6 +65,7 @@ export const ApiEndpoints = {
   categories: `${API_BASE_URL}/api/categories`,
   items: `${API_BASE_URL}/api/items`,
   itemById: (id: string) => `${API_BASE_URL}/api/items/${id}`,
+  itemStockById: (id: string) => `${API_BASE_URL}/api/items/${id}/stock`,
   importCsv: `${API_BASE_URL}/api/items/import-csv`,
 
   // ===========================================================================

@@ -186,6 +186,7 @@ export function ProductFormModal({
               </label>
               <input
                 type="number"
+                step="any"
                 min="0"
                 required
                 value={productData.stockQuantity ?? 0}
