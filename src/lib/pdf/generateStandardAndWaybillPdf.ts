@@ -112,9 +112,16 @@ export async function downloadStandardInvoicePdf(params: InvoicePdfParams): Prom
   });
 
   const tableEndY = getLastTableEndY(doc, y + 20);
-  const boxY = tableEndY + 5;
+  const pageHeight = doc.internal.pageSize.getHeight();
+  let boxY = tableEndY + 5;
   const boxWidth = pageWidth - 28;
   const boxHeight = 25;
+
+  // Add a fresh page if the summary box would overflow the bottom margin
+  if (boxY + boxHeight > pageHeight - 16) {
+    doc.addPage();
+    boxY = 18;
+  }
 
   const subtotalVal = Number(invoice.subtotal || invoice.originalSubtotal || 0);
   const discountNum = Number(discountVal ?? invoice.discount ?? 0);
@@ -167,7 +174,10 @@ export async function downloadWaybillPdf(params: InvoicePdfParams): Promise<void
   );
 
   const items = invoice.items || [];
-  const totalQuantity = items.reduce((sum, it) => sum + Number(it.quantity || 0), 0);
+  const totalQuantity =
+    Math.round(
+      (items.reduce((sum, it) => sum + Number(it.quantity || 0), 0) + Number.EPSILON) * 1000
+    ) / 1000;
   const tableRows = items.map((item, idx) => [
     String(idx + 1),
     safePdfText(item.name || item.productName, "Item"),
@@ -197,8 +207,15 @@ export async function downloadWaybillPdf(params: InvoicePdfParams): Promise<void
   });
 
   const tableEndY = getLastTableEndY(doc, y + 20);
-  const boxY = tableEndY + 5;
+  const pageHeight = doc.internal.pageSize.getHeight();
+  let boxY = tableEndY + 5;
   const boxHeight = 11;
+
+  // Add a fresh page if the total quantity box would overflow the bottom margin
+  if (boxY + boxHeight > pageHeight - 16) {
+    doc.addPage();
+    boxY = 18;
+  }
 
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.3);

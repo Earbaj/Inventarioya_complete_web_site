@@ -1,15 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import Link from "next/link";
 import {
-  Bell,
-  Search,
   ShoppingCart,
   Store,
-  CheckCircle,
   Sparkles,
-  ExternalLink,
   Menu,
   Sun,
   Moon,
@@ -19,89 +14,20 @@ import {
 import { useSidebar } from "@/context/SidebarContext";
 import { useTheme } from "@/context/ThemeContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { BranchesService } from "@/lib/api/client";
-import { Branch } from "@/types";
+import { useAuth } from "@/context/AuthContext";
+import { useBranch } from "@/context/BranchContext";
 
 export function DashboardHeader({ title }: { title: string }) {
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [selectedBranch, setSelectedBranch] = useState<string>("");
-  const [loadingBranches, setLoadingBranches] = useState<boolean>(true);
   const { toggle, isOpen } = useSidebar();
   const { isDark, toggleTheme } = useTheme();
   const { locale, toggleLocale, t } = useLanguage();
+  const { role, tier } = useAuth();
+  const { branches, activeBranchId, setActiveBranchId, isLoading: loadingBranches } = useBranch();
 
-  useEffect(() => {
-    let isMounted = true;
-    async function loadBranches() {
-      try {
-        const data = await BranchesService.getBranches();
-        if (isMounted) {
-          let list = Array.isArray(data) ? [...data] : [];
-
-          // Ensure default main flagship branch is always present in list
-          const hasMain = list.some((b) => b.isMainBranch || b.id === "br_001" || b.id === "main");
-          if (!hasMain) {
-            const defaultMain: Branch = {
-              id: "br_001",
-              name: t("header.flagshipBranch") || "Main Flagship Branch",
-              address: "Road 27, Dhanmondi, Dhaka",
-              phone: "+880 2-9112233",
-              isMainBranch: true,
-            };
-            list = [defaultMain, ...list];
-          }
-
-          setBranches(list);
-
-          // Retrieve saved branch from localStorage or default to main / first branch
-          const savedBranch = typeof window !== "undefined" ? localStorage.getItem("selected_branch_id") : null;
-          if (savedBranch && list.some((b) => b.id === savedBranch)) {
-            setSelectedBranch(savedBranch);
-          } else if (list.length > 0) {
-            const main = list.find((b) => b.isMainBranch) || list[0];
-            setSelectedBranch(main.id);
-            if (typeof window !== "undefined") {
-              localStorage.setItem("selected_branch_id", main.id);
-            }
-          }
-        }
-      } catch (err) {
-        console.error("Failed to load branches in header:", err);
-      } finally {
-        if (isMounted) setLoadingBranches(false);
-      }
-    }
-
-    loadBranches();
-
-    // Listen for custom branch creation or branch updates across the app
-    const handleBranchCreated = (e: any) => {
-      loadBranches();
-      if (e?.detail?.branchId) {
-        setSelectedBranch(e.detail.branchId);
-        if (typeof window !== "undefined") {
-          localStorage.setItem("selected_branch_id", e.detail.branchId);
-        }
-      }
-    };
-
-    window.addEventListener("branchCreated", handleBranchCreated);
-    window.addEventListener("branchesUpdated", loadBranches);
-
-    return () => {
-      isMounted = false;
-      window.removeEventListener("branchCreated", handleBranchCreated);
-      window.removeEventListener("branchesUpdated", loadBranches);
-    };
-  }, []);
+  const canAccessAi = role !== "manager" && tier !== "free";
 
   const handleBranchChange = (branchId: string) => {
-    setSelectedBranch(branchId);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("selected_branch_id", branchId);
-      // Dispatch custom event so any other components listening can react
-      window.dispatchEvent(new CustomEvent("branchChanged", { detail: { branchId } }));
-    }
+    setActiveBranchId(branchId);
   };
 
   return (
@@ -138,7 +64,7 @@ export function DashboardHeader({ title }: { title: string }) {
           ) : (
             <select
               aria-label="Active Branch"
-              value={selectedBranch}
+              value={activeBranchId}
               onChange={(e) => handleBranchChange(e.target.value)}
               className="bg-transparent text-slate-200 focus:outline-none cursor-pointer text-xs max-w-[110px] sm:max-w-[170px] truncate"
             >
@@ -160,14 +86,16 @@ export function DashboardHeader({ title }: { title: string }) {
           <span>{t("header.quickPos")}</span>
         </Link>
 
-        {/* AI Advisor Badge - now available on mobile via scroll as well */}
-        <Link
-          href="/dashboard/ai-advisor"
-          className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-black dark:text-white bg-purple-100 hover:bg-purple-200 dark:bg-purple-500/20 dark:hover:bg-purple-500/30 border border-purple-300 dark:border-purple-500/30 rounded-lg transition-colors shrink-0 whitespace-nowrap"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-black dark:text-white shrink-0" />
-          <span className="text-black dark:text-white">{t("header.aiForecast")}</span>
-        </Link>
+        {/* AI Advisor Badge - hidden for managers and free tier */}
+        {canAccessAi && (
+          <Link
+            href="/dashboard/ai-advisor"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-black dark:text-white bg-purple-100 hover:bg-purple-200 dark:bg-purple-500/20 dark:hover:bg-purple-500/30 border border-purple-300 dark:border-purple-500/30 rounded-lg transition-colors shrink-0 whitespace-nowrap"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-black dark:text-white shrink-0" />
+            <span className="text-black dark:text-white">{t("header.aiForecast")}</span>
+          </Link>
+        )}
 
         {/* Language Switcher Button */}
         <button

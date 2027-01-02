@@ -36,6 +36,7 @@ export function usePosCustomers() {
     openingBalance: 0,
   });
   const [isCreatingCustomer, setIsCreatingCustomer] = useState(false);
+  const [customerFormError, setCustomerFormError] = useState<string | null>(null);
 
   const [customerName, setCustomerName] = useState("Walk-in Customer");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -72,7 +73,11 @@ export function usePosCustomers() {
       });
       if (reqSeq !== requestSeqRef.current || controller.signal.aborted) return;
       if (append) {
-        setCustomers((prev) => [...prev, ...res.data]);
+        setCustomers((prev) => {
+          const seen = new Set(prev.map((c) => c.id));
+          const uniqueNew = res.data.filter((c) => !seen.has(c.id));
+          return [...prev, ...uniqueNew];
+        });
       } else {
         setCustomers(res.data);
       }
@@ -123,24 +128,35 @@ export function usePosCustomers() {
   const handleCreateCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isCreatingCustomerRef.current || isCreatingCustomer) return;
-    if (!newCustomerForm.name || !newCustomerForm.phone) return;
+    const cleanName = newCustomerForm.name.trim();
+    const cleanPhone = newCustomerForm.phone.trim();
+    if (!cleanName || !cleanPhone) {
+      setCustomerFormError("Customer name and phone number are required.");
+      return;
+    }
     isCreatingCustomerRef.current = true;
     setIsCreatingCustomer(true);
+    setCustomerFormError(null);
 
     try {
       const created = await CustomerService.createCustomer({
-        name: newCustomerForm.name,
-        phone: newCustomerForm.phone,
-        address: newCustomerForm.address,
-        openingBalance: Number(newCustomerForm.openingBalance || 0),
+        name: cleanName,
+        phone: cleanPhone,
+        address: newCustomerForm.address.trim(),
+        openingBalance: Math.max(0, Number(newCustomerForm.openingBalance || 0)),
       });
 
-      setCustomers((prev) => [created, ...prev]);
+      setCustomers((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
       handleSelectCustomer(created);
       setShowAddCustomerModal(false);
       setNewCustomerForm({ name: "", phone: "", address: "", openingBalance: 0 });
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to create customer", err);
+      setCustomerFormError(
+        err?.response?.data?.message ||
+          err?.message ||
+          "Failed to create customer. Please try again."
+      );
     } finally {
       isCreatingCustomerRef.current = false;
       setIsCreatingCustomer(false);
@@ -167,6 +183,8 @@ export function usePosCustomers() {
     newCustomerForm,
     setNewCustomerForm,
     isCreatingCustomer,
+    customerFormError,
+    setCustomerFormError,
     handleCreateCustomer,
     customerName,
     setCustomerName,

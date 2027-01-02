@@ -74,6 +74,11 @@ export function SalesInvoiceTable({
                 const isDue = toMoney(inv.dueAmount) > 0;
                 const status = inv.status?.toUpperCase() || (isDue ? "DUE" : "PAID");
                 const invKey = inv.id || inv.invoiceNumber || String(idx);
+                const isPartialReturn =
+                  inv.isReturned === "partially_returned" || inv.isReturned === "partial";
+                const isFullReturn =
+                  inv.isReturned === "fully_returned" || inv.isReturned === "full";
+                const openMenuUp = invoices.length >= 3 && idx >= invoices.length - 2;
 
                 return (
                   <tr
@@ -89,12 +94,12 @@ export function SalesInvoiceTable({
                       >
                         {inv.invoiceNumber || inv.invoiceNo}
                       </button>
-                      {inv.isReturned === "partially_returned" ? (
+                      {isPartialReturn ? (
                         <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
                           {txt("আংশিক ফেরত", "Partial Ret.")}
                           {toMoney(inv.totalRefunded) > 0 ? ` (-${formatCurrency(inv.totalRefunded)})` : ""}
                         </span>
-                      ) : inv.isReturned === "fully_returned" ? (
+                      ) : isFullReturn ? (
                         <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-purple-500/20 text-purple-400 border border-purple-500/30">
                           {txt("সম্পূর্ণ ফেরত", "Fully Returned")}
                         </span>
@@ -157,11 +162,11 @@ export function SalesInvoiceTable({
 
                     {/* স্ট্যাটাস ব্যাজ */}
                     <td className="py-3.5 px-4 text-center">
-                      {inv.isReturned === "fully_returned" ? (
+                      {isFullReturn ? (
                         <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider inline-block bg-purple-500/20 text-purple-400 border border-purple-500/30">
                           {txt("ফেরত সম্পন্ন", "RETURNED")}
                         </span>
-                      ) : inv.isReturned === "partially_returned" ? (
+                      ) : isPartialReturn ? (
                         <div className="flex flex-col items-center gap-0.5">
                           <span
                             className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider inline-block ${
@@ -208,7 +213,11 @@ export function SalesInvoiceTable({
                         </button>
 
                         {activeMenuId === invKey && (
-                          <div className="absolute right-0 top-full mt-1 w-56 rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl z-50 py-1 overflow-hidden backdrop-blur-md text-left divide-y divide-slate-800/80">
+                          <div
+                            className={`absolute right-0 w-56 rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl z-50 py-1 overflow-hidden backdrop-blur-md text-left divide-y divide-slate-800/80 ${
+                              openMenuUp ? "bottom-full mb-1" : "top-full mt-1"
+                            }`}
+                          >
                             <div className="py-1">
                               <button
                                 type="button"
@@ -258,7 +267,7 @@ export function SalesInvoiceTable({
 
                             {canProcessReturn && (
                               <div className="py-1">
-                                {inv.isReturned === "fully_returned" ? (
+                                {isFullReturn ? (
                                   <div className="px-3 py-1.5 text-[11px] text-slate-500 italic flex items-center gap-2">
                                     <CheckCircle2 className="w-3.5 h-3.5 text-purple-400" />
                                     <span>{txt("সম্পূর্ণ ফেরত সম্পন্ন", "Fully Returned")}</span>

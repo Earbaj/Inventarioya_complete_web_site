@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Boxes, KeyRound, Lock, ArrowRight, CheckCircle2, AlertCircle, Globe, Sun, Moon } from "lucide-react";
@@ -21,20 +21,42 @@ function ResetPasswordForm() {
   const [loading, setLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
   const [error, setError] = useState("");
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanOtp = otp.replace(/\D/g, "").slice(0, 6);
+    if (cleanOtp.length !== 6) {
+      setError(txt("অনুগ্রহ করে ৬-সংখ্যার বৈধ ওটিপি কোড দিন।", "Please enter a valid 6-digit numeric OTP code."));
+      return;
+    }
     setLoading(true);
     setError("");
     try {
-      const res = await AuthService.resetPassword({ email, otp, newPassword });
+      const res = await AuthService.resetPassword({
+        email: cleanEmail,
+        otp: cleanOtp,
+        newPassword,
+      });
       setSuccessMsg(res.message);
-      setTimeout(() => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = setTimeout(() => {
         router.push("/login");
       }, 2000);
     } catch (err: any) {
       setError(
-        err?.message ||
+        err?.response?.data?.message ||
+          err?.response?.data?.error ||
+          err?.message ||
           txt(
             "পাসওয়ার্ড রিসেট করা সম্ভব হয়নি। অনুগ্রহ করে ওটিপি যাচাই করে আবার চেষ্টা করুন।",
             "Failed to reset password. Please check your OTP and try again."
@@ -84,10 +106,12 @@ function ResetPasswordForm() {
               <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
+                inputMode="numeric"
+                pattern="[0-9]{6}"
                 maxLength={6}
                 required
                 value={otp}
-                onChange={(e) => setOtp(e.target.value)}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 placeholder="123456"
                 className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-900 dark:text-white font-mono tracking-widest focus:outline-none focus:border-indigo-500 transition-colors"
               />
@@ -102,6 +126,8 @@ function ResetPasswordForm() {
               <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="password"
+                autoComplete="new-password"
+                minLength={6}
                 required
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}

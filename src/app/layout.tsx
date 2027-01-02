@@ -13,6 +13,9 @@ import { ServerWakeupBanner } from "@/components/ui/ServerWakeupBanner";
 import { ServerMaintenanceOverlay } from "@/components/ui/ServerMaintenanceOverlay";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { LanguageProvider } from "@/context/LanguageContext";
+import { ToastProvider } from "@/context/ToastContext";
+import { AuthProvider } from "@/context/AuthContext";
+import { BranchProvider } from "@/context/BranchContext";
 
 export default function RootLayout({
   children,
@@ -52,10 +55,16 @@ export default function RootLayout({
       <body className="min-h-screen bg-slate-50 dark:bg-slate-950 font-sans text-slate-900 dark:text-slate-100 antialiased selection:bg-indigo-500 selection:text-white transition-colors duration-200">
         <ThemeProvider>
           <LanguageProvider>
-            <ServerWakeupBanner />
-            <ServerMaintenanceOverlay />
-            {children}
-            <ApiLogDrawer />
+            <ToastProvider>
+              <AuthProvider>
+                <BranchProvider>
+                  <ServerWakeupBanner />
+                  <ServerMaintenanceOverlay />
+                  {children}
+                  <ApiLogDrawer />
+                </BranchProvider>
+              </AuthProvider>
+            </ToastProvider>
           </LanguageProvider>
         </ThemeProvider>
       </body>

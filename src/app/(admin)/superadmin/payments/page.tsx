@@ -37,6 +37,7 @@ export default function AdminPendingPaymentsPage() {
   const [statusMsg, setStatusMsg] = useState("");
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
   const [actionModal, setActionModal] = useState<ActionModalState | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
   const isActionRunningRef = useRef(false);
 
   useEffect(() => {
@@ -164,6 +165,7 @@ export default function AdminPendingPaymentsPage() {
   const promptReject = (id: string) => {
     const item = payments.find((p) => p.id === id);
     const shopName = item ? getDisplayShopName(item) : "";
+    setRejectReason("");
     setActionModal({
       isOpen: true,
       status: "confirm_reject",
@@ -177,7 +179,8 @@ export default function AdminPendingPaymentsPage() {
   };
 
   const executeReject = async (id: string) => {
-    if (isActionRunningRef.current) return;
+    const trimmedReason = rejectReason.trim();
+    if (!trimmedReason || isActionRunningRef.current) return;
     isActionRunningRef.current = true;
     setActionModal({
       isOpen: true,
@@ -188,8 +191,9 @@ export default function AdminPendingPaymentsPage() {
     });
 
     try {
-      await SubscriptionsService.rejectPayment(id);
+      await SubscriptionsService.rejectPayment(id, trimmedReason);
       setPayments((prev) => prev.filter((p) => p.id !== id));
+      setRejectReason("");
       setActionModal({
         isOpen: true,
         status: "success",
@@ -247,8 +251,8 @@ export default function AdminPendingPaymentsPage() {
       )}
 
       {/* Queue Table */}
-      <div className="rounded-2xl bg-slate-900 border border-slate-800 shadow-sm">
-        <div className="overflow-x-auto min-h-[220px]">
+      <div className="rounded-2xl bg-slate-900 border border-slate-800 shadow-sm overflow-visible">
+        <div className="overflow-x-auto pb-20 -mb-20 min-h-[260px]">
           <table className="w-full min-w-[780px] text-left text-xs">
             <thead className="bg-slate-950/60 text-slate-400 uppercase tracking-wider font-semibold border-b border-slate-800">
               <tr>
@@ -418,21 +422,43 @@ export default function AdminPendingPaymentsPage() {
 
             {/* Action Buttons */}
             {actionModal.status === "confirm_reject" ? (
-              <div className="flex items-center gap-2 justify-center">
-                <button
-                  type="button"
-                  onClick={() => setActionModal(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  {txt("ফিরে যান", "Cancel")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => actionModal.targetId && executeReject(actionModal.targetId)}
-                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition-colors shadow-sm cursor-pointer"
-                >
-                  {txt("হ্যাঁ, বাতিল করুন", "Yes, Reject")}
-                </button>
+              <div className="space-y-4 text-left">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-300 mb-1.5">
+                    {txt("বাতিলের কারণ (আবশ্যক) *", "Rejection Reason (Required) *")}
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={rejectReason}
+                    onChange={(e) => setRejectReason(e.target.value)}
+                    placeholder={txt(
+                      "উদা: বিকাশ স্টেটমেন্টে এই TrxID পাওয়া যায়নি",
+                      "e.g. Transaction ID not found in merchant statement"
+                    )}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-500 resize-none"
+                  />
+                </div>
+                <div className="flex items-center gap-2 justify-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRejectReason("");
+                      setActionModal(null);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    {txt("ফিরে যান", "Cancel")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!rejectReason.trim()}
+                    onClick={() => actionModal.targetId && executeReject(actionModal.targetId)}
+                    className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors shadow-sm cursor-pointer"
+                  >
+                    {txt("হ্যাঁ, বাতিল করুন", "Yes, Reject")}
+                  </button>
+                </div>
               </div>
             ) : actionModal.status === "processing" ? (
               <div className="inline-flex items-center gap-1.5 text-xs text-indigo-400 font-medium bg-indigo-500/10 px-3 py-1 rounded-full border border-indigo-500/20">

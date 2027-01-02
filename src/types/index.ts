@@ -368,8 +368,11 @@ export interface SubscriptionPackage {
     sales: number | string;
   };
   description?: string;
-  maxBranches?: number;
-  maxStaff?: number;
+  maxBranches?: number | string;
+  maxStaff?: number | string;
+  maxProducts?: number | string;
+  maxInvoicesPerMonth?: number | string;
+  maxStaffAccounts?: number | string;
   hasAIFeatures?: boolean;
 }
 
@@ -419,11 +422,22 @@ export interface ManualPaymentSubmission {
 
 export interface TrashItem {
   id: string;
-  entityType: "product" | "category" | "expense" | "supplier" | "sale" | "customer";
+  entityType: "item" | "product" | "category" | "expense" | "supplier" | "sale" | "return" | "customer" | string;
   name: string;
   details?: string;
   deletedAt: string;
   deletedBy?: string;
+  invoiceNumber?: string;
+  customerName?: string;
+  grandTotal?: number;
+  totalRefund?: number;
+  sku?: string;
+  sellPrice?: number;
+  stockQuantity?: number;
+  phone?: string;
+  closingBalance?: number;
+  category?: string;
+  amount?: number;
 }
 
 export interface AIDemandForecast {

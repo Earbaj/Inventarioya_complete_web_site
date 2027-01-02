@@ -53,6 +53,8 @@ export default function SettingsPage() {
   // Delete account modal
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [deleteAccountError, setDeleteAccountError] = useState("");
 
   // Image load error fallback state
   const [logoError, setLogoError] = useState(false);
@@ -177,11 +179,20 @@ export default function SettingsPage() {
   };
 
   const handleDeleteAccount = async () => {
-    if (deleteConfirmText !== "DELETE MY ACCOUNT") return;
+    if (deleteConfirmText !== "DELETE MY ACCOUNT" || isDeletingAccount) return;
+    setIsDeletingAccount(true);
+    setDeleteAccountError("");
     try {
       await AuthService.deleteAccount();
-    } catch (err) {
-      console.error("Failed to delete account:", err);
+    } catch (err: any) {
+      setDeleteAccountError(
+        err?.message ||
+          txt(
+            "অ্যাকাউন্ট মুছে ফেলা সম্ভব হয়নি। অনুগ্রহ করে আবার চেষ্টা করুন।",
+            "Failed to delete account. Please try again."
+          )
+      );
+      setIsDeletingAccount(false);
     }
   };
 
@@ -291,15 +302,15 @@ export default function SettingsPage() {
           </div>
 
           {successMessage && (
-            <div className="mb-5 p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
+            <div className="mb-5 p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400 mt-0.5" />
               <div className="flex-1 font-medium">{successMessage}</div>
             </div>
           )}
 
           {errorMessage && (
-            <div className="mb-5 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+            <div className="mb-5 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-300 text-xs flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
               <div className="flex-1 font-medium">{errorMessage}</div>
             </div>
           )}
@@ -834,30 +845,42 @@ export default function SettingsPage() {
               {txt("টাইপ করুন:", "below to proceed with immediate purge.")}
             </p>
 
+            {deleteAccountError && (
+              <div className="mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
+                <span>{deleteAccountError}</span>
+              </div>
+            )}
+
             <input
               type="text"
               value={deleteConfirmText}
+              disabled={isDeletingAccount}
               onChange={(e) => setDeleteConfirmText(e.target.value)}
               placeholder="DELETE MY ACCOUNT"
-              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white font-mono mb-4 focus:outline-none focus:border-rose-500 transition-colors"
+              className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white font-mono mb-4 focus:outline-none focus:border-rose-500 transition-colors disabled:opacity-50"
             />
 
             <div className="flex justify-end gap-2 text-xs">
               <button
+                disabled={isDeletingAccount}
                 onClick={() => {
                   setShowDeleteModal(false);
                   setDeleteConfirmText("");
+                  setDeleteAccountError("");
                 }}
-                className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 font-semibold cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 font-semibold cursor-pointer disabled:opacity-50"
               >
                 {txt("বাতিল", "Cancel")}
               </button>
               <button
                 onClick={handleDeleteAccount}
-                disabled={deleteConfirmText !== "DELETE MY ACCOUNT"}
+                disabled={deleteConfirmText !== "DELETE MY ACCOUNT" || isDeletingAccount}
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-bold transition-all cursor-pointer"
               >
-                {txt("স্থায়ীভাবে অ্যাকাউন্ট মুছে ফেলুন", "Permanently Destroy Account")}
+                {isDeletingAccount
+                  ? txt("মুছে ফেলা হচ্ছে...", "Deleting...")
+                  : txt("স্থায়ীভাবে অ্যাকাউন্ট মুছে ফেলুন", "Permanently Destroy Account")}
               </button>
             </div>
           </div>

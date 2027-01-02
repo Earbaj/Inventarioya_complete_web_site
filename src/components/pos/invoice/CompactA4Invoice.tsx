@@ -56,9 +56,13 @@ export function CompactA4Invoice({
             <h1 className="text-xl font-black tracking-tight text-slate-900 uppercase">
               {shopName}
             </h1>
-            <p className="text-[10px] text-slate-600 mt-0.5">
-              {shopAddress || txt("ঢাকা, বাংলাদেশ", "Dhaka, Bangladesh")} • {txt("ফোন:", "Tel:")} {shopPhone || "+880 1700-000000"}
-            </p>
+            {(shopAddress || shopPhone) && (
+              <p className="text-[10px] text-slate-600 mt-0.5">
+                {shopAddress || ""}
+                {shopAddress && shopPhone ? " • " : ""}
+                {shopPhone ? `${txt("ফোন:", "Tel:")} ${shopPhone}` : ""}
+              </p>
+            )}
             {shopEmail && (
               <p className="text-[9px] text-slate-500">
                 {txt("ইমেইল:", "Email:")} {shopEmail}
@@ -137,7 +141,7 @@ export function CompactA4Invoice({
           </tr>
         </thead>
         <tbody className="text-slate-800">
-          {activeInv.items.map((item, idx) => {
+          {(activeInv.items || []).map((item, idx) => {
             const unitRate = toMoney(item.unitPrice ?? item.price);
             const lineTotal = toMoney(
               item.totalPrice ?? item.total ?? unitRate * toMoney(item.quantity)

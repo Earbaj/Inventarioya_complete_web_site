@@ -23,7 +23,7 @@ export const ApiEndpoints = {
   resetPassword: `${API_BASE_URL}/api/auth/reset-password`,
   me: `${API_BASE_URL}/api/auth/me`,
   profile: `${API_BASE_URL}/api/auth/profile`,
-  deleteAccount: `${API_BASE_URL}/api/auth/me`,
+  deleteAccount: `${API_BASE_URL}/api/auth/account`,
 
   // ===========================================================================
   // DASHBOARD & ANALYTICS ENDPOINTS

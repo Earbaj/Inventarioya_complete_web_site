@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { Customer } from "@/types";
 import { formatCurrency } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
@@ -56,9 +56,30 @@ export function PosCustomerSelect({
   onOpenAddCustomerModal,
 }: PosCustomerSelectProps) {
   const { txt } = useLanguage();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isCustomerDropdownOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsCustomerDropdownOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsCustomerDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [isCustomerDropdownOpen, setIsCustomerDropdownOpen]);
 
   return (
-    <div className="px-3 py-1.5 border-b border-slate-800 bg-slate-950/40 shrink-0 relative">
+    <div ref={containerRef} className="px-3 py-1.5 border-b border-slate-800 bg-slate-950/40 shrink-0 relative">
       <div className="flex items-center justify-between gap-1.5 text-[11px]">
         {/* কাস্টমার ট্রিগার বক্স */}
         <div

@@ -48,11 +48,13 @@ export default function SubscriptionsPage() {
   useEffect(() => {
     setUser(AuthService.getCurrentUser());
 
+    let requestedPkgId = "";
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       if (params.get("upgrade") === "required") {
         setIsUpgradeRequired(true);
       }
+      requestedPkgId = params.get("packageId") || "";
     }
 
     async function loadData() {
@@ -69,8 +71,13 @@ export default function SubscriptionsPage() {
         setMyPayments(myP);
 
         if (pkgs.length > 0) {
+          const requestedPkg = requestedPkgId
+            ? pkgs.find((p) => p.id === requestedPkgId && p.price > 0)
+            : undefined;
           const defaultPkg =
-            pkgs.find((p) => p.id === "premium_monthly" || p.price > 0) || pkgs[0];
+            requestedPkg ||
+            pkgs.find((p) => p.id === "premium_monthly" || p.price > 0) ||
+            pkgs[0];
           setSelectedPkgId(defaultPkg.id);
           setAmount(defaultPkg.price);
         }
@@ -136,8 +143,9 @@ export default function SubscriptionsPage() {
         createdAt: new Date().toISOString(),
       };
 
-      await SubscriptionsService.submitManualPayment(payload);
-      setMyPayments((prev) => [payload, ...prev]);
+      const submitRes = await SubscriptionsService.submitManualPayment(payload);
+      const serverPayment = submitRes?.payment || submitRes?.data || payload;
+      setMyPayments((prev) => [{ ...payload, ...serverPayment }, ...prev]);
       setStatusMessage(
         txt(
           "পেমেন্ট যাচাইয়ের আবেদন সফলভাবে জমা দেওয়া হয়েছে! সুপারএডমিন ১৫-৩০ মিনিটের মধ্যে যাচাই করে প্ল্যান সক্রিয় করবেন।",
@@ -167,12 +175,18 @@ export default function SubscriptionsPage() {
   const approvedPkg = packages.find((p) => p.id === activePackageId);
   const isPremiumActive = Boolean(approvedPayment) || (user?.subscriptionTier === "premium");
 
-  // Calculate Expiry Date & Remaining Days
+  // Calculate Expiry Date & Remaining Days (prefer authoritative server user.subscriptionExpiresAt)
   let expiryDate: Date | null = null;
   let remainingDays: number | null = null;
   let isExpired = false;
 
-  if (approvedPayment) {
+  if (user?.subscriptionExpiresAt) {
+    const serverExp = new Date(user.subscriptionExpiresAt);
+    if (!isNaN(serverExp.getTime())) {
+      expiryDate = serverExp;
+    }
+  }
+  if (!expiryDate && approvedPayment) {
     const baseDate = new Date(approvedPayment.approvedAt || approvedPayment.createdAt || approvedPayment.submittedAt || Date.now());
     let duration = approvedPkg?.durationDays;
     if (!duration || duration <= 0) {
@@ -183,8 +197,6 @@ export default function SubscriptionsPage() {
       }
     }
     expiryDate = new Date(baseDate.getTime() + duration * 24 * 60 * 60 * 1000);
-  } else if (user?.subscriptionExpiresAt) {
-    expiryDate = new Date(user.subscriptionExpiresAt);
   }
 
   if (expiryDate && isPremiumActive) {
@@ -726,7 +738,6 @@ export default function SubscriptionsPage() {
                       <option value="manual_bkash">bKash (বিকাশ)</option>
                       <option value="manual_nagad">Nagad (নগদ)</option>
                       <option value="manual_bank">Dutch Bangla Bank (ব্যাংক)</option>
-                      <option value="manual_rocket">Rocket (রকেট)</option>
                     </select>
                   </div>
 
@@ -735,9 +746,11 @@ export default function SubscriptionsPage() {
                     <input
                       type="number"
                       required
+                      readOnly
+                      min={1}
                       value={amount}
-                      onChange={(e) => setAmount(Number(e.target.value))}
-                      className="w-full dark:bg-slate-950 bg-slate-50 border dark:border-slate-800 border-slate-300 rounded-xl px-3 py-2 dark:text-white text-slate-900 font-bold font-mono focus:outline-none focus:border-indigo-500"
+                      aria-readonly="true"
+                      className="w-full dark:bg-slate-950/70 bg-slate-100 border dark:border-slate-800 border-slate-300 rounded-xl px-3 py-2 dark:text-white text-slate-900 font-bold font-mono focus:outline-none cursor-not-allowed"
                     />
                   </div>
                 </div>

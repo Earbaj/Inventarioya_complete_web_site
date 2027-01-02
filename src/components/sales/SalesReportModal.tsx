@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Invoice } from "@/types";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency, formatDate, isSafeImageUrl } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
 import { downloadSalesReportPdf } from "@/lib/pdf/generateReportsPdf";
 import { Printer, X, FileDown, Loader2 } from "lucide-react";
@@ -117,7 +117,7 @@ export function SalesReportModal({
             <div className="border-b-2 border-slate-900 pb-4">
               <div className="flex justify-between items-start">
                 <div className="flex items-start gap-3.5">
-                  {logoUrl && (
+                  {logoUrl && isSafeImageUrl(logoUrl) && (
                     <img
                       src={logoUrl}
                       alt={shopName}
@@ -134,12 +134,16 @@ export function SalesReportModal({
                     <p className="text-[11px] text-slate-700 font-semibold mt-0.5">
                       {txt("স্মার্ট ক্লাউড পিওএস ও সেলস লেজার অডিট", "Smart Cloud POS & Sales Ledger Audit")}
                     </p>
-                    <p className="text-[11px] text-slate-600 mt-1">
-                      {shopAddress || txt("ঢাকা, বাংলাদেশ", "Dhaka, Bangladesh")}
-                    </p>
-                    <p className="text-[11px] text-slate-600">
-                      {txt("ফোন: ", "Phone: ")}{shopPhone || "+880 1700-000000"}
-                    </p>
+                    {shopAddress && (
+                      <p className="text-[11px] text-slate-600 mt-1">
+                        {shopAddress}
+                      </p>
+                    )}
+                    {shopPhone && (
+                      <p className="text-[11px] text-slate-600">
+                        {txt("ফোন: ", "Phone: ")}{shopPhone}
+                      </p>
+                    )}
                     {shopEmail && (
                       <p className="text-[10px] text-slate-500">
                         {txt("ইমেইল: ", "Email: ")}{shopEmail}
@@ -168,7 +172,7 @@ export function SalesReportModal({
             </div>
 
             {/* কেপিআই মেট্রিক্স */}
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
                 <span className="text-[10px] text-slate-500 uppercase font-semibold block">
                   {txt("মোট ইনভয়েস", "Total Invoices")}
@@ -204,8 +208,8 @@ export function SalesReportModal({
             </div>
 
             {/* ইনভয়েস টেবিল */}
-            <div className="border border-slate-200 rounded-lg overflow-hidden">
-              <table className="w-full text-left text-xs border-collapse">
+            <div className="border border-slate-200 rounded-lg overflow-x-auto">
+              <table className="w-full min-w-[600px] text-left text-xs border-collapse">
                 <thead className="bg-slate-100 border-b border-slate-200 text-slate-800 font-bold uppercase text-[10px]">
                   <tr>
                     <th className="py-2 px-3 text-center">{txt("ক্রমিক", "SL")}</th>

@@ -47,7 +47,7 @@ export function InvoiceControlBar({
   return (
     <div className="bg-slate-950 px-4 sm:px-6 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 print:hidden shrink-0">
       {/* Format Toggle (4 Formats: Standard A4, Compact A4, 80mm POS, Delivery Challan) */}
-      <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+      <div className="flex flex-wrap items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 max-w-full">
         <button
           type="button"
           onClick={() => setPrintMode("a4")}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -13,7 +13,7 @@ import {
   X,
   Globe,
 } from "lucide-react";
-import { AuthService } from "@/lib/api/client";
+import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 
 export default function SuperAdminLayout({
@@ -24,54 +24,25 @@ export default function SuperAdminLayout({
   const pathname = usePathname();
   const router = useRouter();
   const { locale, toggleLocale, txt } = useLanguage();
-  const [user, setUser] = useState<any>(null);
+  const { user, role, isAuthenticated, isLoading, logout } = useAuth();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-  const hasSyncedMeRef = useRef(false);
+
+  const isSuperAdmin = isAuthenticated && role === "superadmin";
 
   useEffect(() => {
-    const token = AuthService.getToken();
-    const currentUser = AuthService.getCurrentUser();
+    if (isLoading) return;
 
-    if (!token || !currentUser) {
-      setIsAuthenticated(false);
+    if (!isAuthenticated) {
       router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
       return;
     }
 
-    if (currentUser.role?.toLowerCase() !== "superadmin") {
-      setIsAuthenticated(false);
+    if (role !== "superadmin") {
       router.replace("/dashboard");
-      return;
     }
+  }, [isLoading, isAuthenticated, role, router, pathname]);
 
-    // Keep edge/middleware cookie in sync
-    if (typeof document !== "undefined" && !document.cookie.includes("inventarioya_auth_token=")) {
-      const secureAttr = window.location.protocol === "https:" ? "; Secure" : "";
-      document.cookie = `inventarioya_auth_token=${token}; path=/; max-age=604800; SameSite=Lax${secureAttr}`;
-    }
-
-    setUser(currentUser);
-    setIsAuthenticated(true);
-
-    if (!hasSyncedMeRef.current) {
-      hasSyncedMeRef.current = true;
-      AuthService.getMe()
-        .then((freshUser) => {
-          if (!freshUser) return;
-          if (freshUser.role?.toLowerCase() !== "superadmin") {
-            router.replace("/dashboard");
-            return;
-          }
-          setUser((prev: any) => (prev ? { ...prev, ...freshUser } : freshUser));
-        })
-        .catch(() => {
-          // Keep existing cached session if background sync fails
-        });
-    }
-  }, [router, pathname]);
-
-  if (!isAuthenticated) {
+  if (isLoading || !isSuperAdmin) {
     return (
       <div className="h-screen w-full flex flex-col items-center justify-center bg-slate-950 text-white">
         <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mb-3"></div>
@@ -174,7 +145,7 @@ export default function SuperAdminLayout({
                 {locale === "bn" ? "EN" : "বাং"}
               </button>
               <button
-                onClick={() => AuthService.logout()}
+                onClick={() => logout()}
                 title={txt("লগআউট", "Sign Out")}
                 className="px-2 py-1 rounded-lg text-slate-300 hover:text-rose-400 hover:bg-rose-500/10 border border-slate-700/60 transition-colors cursor-pointer flex items-center gap-1"
               >
@@ -227,7 +198,7 @@ export default function SuperAdminLayout({
             </div>
 
             <button
-              onClick={() => AuthService.logout()}
+              onClick={() => logout()}
               className="px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
               <LogOut className="w-3.5 h-3.5" />

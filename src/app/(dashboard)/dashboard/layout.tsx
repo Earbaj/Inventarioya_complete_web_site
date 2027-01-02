@@ -1,33 +1,15 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { Sidebar } from "@/components/layout/Sidebar";
-import { AuthService, SystemService } from "@/lib/api/client";
+import { SystemService } from "@/lib/api/client";
 import { SidebarProvider } from "@/context/SidebarContext";
-import { User } from "@/types";
+import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
+import { isAdminOnlyRoute, isRestrictedFreeRoute } from "@/lib/auth/routeGuards";
 import { Lock, Sparkles, ArrowRight, ArrowLeft } from "lucide-react";
-
-const RESTRICTED_FREE_ROUTES = [
-  "/dashboard/ai-advisor",
-  "/dashboard/categories",
-  "/dashboard/suppliers",
-  "/dashboard/expenses",
-  "/dashboard/branches",
-  "/dashboard/trash",
-];
-
-const ADMIN_ONLY_ROUTES = [
-  "/dashboard/suppliers",
-  "/dashboard/expenses",
-  "/dashboard/branches",
-  "/dashboard/staff",
-  "/dashboard/ai-advisor",
-  "/dashboard/trash",
-  "/dashboard/subscriptions",
-];
 
 export default function DashboardLayout({
   children,
@@ -37,78 +19,39 @@ export default function DashboardLayout({
   const router = useRouter();
   const pathname = usePathname();
   const { locale } = useLanguage();
-  const [user, setUser] = useState<User | null>(null);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-  const hasSyncedMeRef = useRef(false);
+  const { role, tier, isAuthenticated, isLoading } = useAuth();
+  const hasPingedHealthRef = useRef(false);
+
+  const isAdminRoute = isAdminOnlyRoute(pathname);
+  const isBlockedRole =
+    isAuthenticated && (role === "superadmin" || (role === "manager" && isAdminRoute));
 
   useEffect(() => {
-    const token = AuthService.getToken();
-    const currentUser = AuthService.getCurrentUser();
+    if (isLoading) return;
 
-    // If not authenticated or token missing, block access and redirect immediately
-    if (!token || !currentUser) {
-      setIsAuthenticated(false);
+    if (!isAuthenticated) {
       router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
       return;
     }
 
-    // Keep edge/middleware cookie in sync
-    if (typeof document !== "undefined" && !document.cookie.includes("inventarioya_auth_token=")) {
-      const secureAttr = window.location.protocol === "https:" ? "; Secure" : "";
-      document.cookie = `inventarioya_auth_token=${token}; path=/; max-age=604800; SameSite=Lax${secureAttr}`;
-    }
-
-    const userRole = currentUser.role?.toLowerCase();
-
-    // SuperAdmin role should be in superadmin portal
-    if (userRole === "superadmin") {
-      setIsAuthenticated(false);
+    if (role === "superadmin") {
       router.replace("/superadmin");
       return;
     }
 
-    // Enforce admin-only route guard for managers matching Sidebar visibility
-    const isAdminOnlyRoute = ADMIN_ONLY_ROUTES.some(
-      (route) => pathname === route || pathname.startsWith(`${route}/`)
-    );
-    if (userRole === "manager" && isAdminOnlyRoute) {
-      setIsAuthenticated(false);
+    if (role === "manager" && isAdminRoute) {
       router.replace("/dashboard");
       return;
     }
 
-    setUser(currentUser);
-    setIsAuthenticated(true);
-    SystemService.pingHealth();
-
-    if (!hasSyncedMeRef.current) {
-      hasSyncedMeRef.current = true;
-      AuthService.getMe()
-        .then((freshUser) => {
-          if (!freshUser) return;
-          const freshRole = freshUser.role?.toLowerCase();
-          if (freshRole === "superadmin") {
-            router.replace("/superadmin");
-            return;
-          }
-          setUser((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  ...freshUser,
-                  shopName: freshUser.shopName || freshUser.name || prev.shopName,
-                }
-              : freshUser
-          );
-        })
-        .catch(() => {
-          // Keep existing cached session if background sync fails
-        });
+    if (!hasPingedHealthRef.current) {
+      hasPingedHealthRef.current = true;
+      SystemService.pingHealth();
     }
-  }, [router, pathname]);
+  }, [isLoading, isAuthenticated, role, isAdminRoute, router, pathname]);
 
-  // While authenticating, NEVER expose dashboard UI or child components to unauthenticated visitors
-  if (!isAuthenticated) {
+  // While authenticating or redirecting, NEVER expose dashboard UI or child components
+  if (isLoading || !isAuthenticated || isBlockedRole) {
     return (
       <div className="h-screen w-full flex flex-col items-center justify-center bg-slate-950 text-white">
         <div className="w-10 h-10 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mb-3"></div>
@@ -119,10 +62,8 @@ export default function DashboardLayout({
     );
   }
 
-  const isFreeTier = (user?.subscriptionTier || "free").toLowerCase() === "free";
-  const isRestrictedRoute = RESTRICTED_FREE_ROUTES.some(
-    (route) => pathname === route || pathname.startsWith(`${route}/`)
-  );
+  const isFreeTier = tier === "free";
+  const isRestrictedRoute = isRestrictedFreeRoute(pathname);
 
   return (
     <SidebarProvider>

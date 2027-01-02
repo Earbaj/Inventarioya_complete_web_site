@@ -5,6 +5,17 @@ import { toMoney, generateClientSaleId } from "@/lib/utils";
 export type PaymentMethodType = "CASH" | "CARD" | "BKASH" | "NAGAD" | "DUE";
 
 /**
+ * 3-decimal quantity helper to preserve weight/fractional quantities (e.g. 0.125 kg)
+ * while eliminating IEEE 754 float drift (e.g. 0.1 + 0.2 -> 0.3).
+ */
+export function toQty(value: unknown): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  const rounded = Math.round((num + Number.EPSILON) * 1000) / 1000;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/**
  * পিওএস কার্ট ও ফাইন্যান্সিয়াল ক্যালকুলেশন হুক (POS Cart State & Financial Calculations Hook)
  * পণ্যের পরিমাণ সমন্বয়, সাবটোটাল, ডিসকাউন্ট, গ্র্যান্ড টোটাল, পেইড এবং বকেয়া নির্ভুলভাবে হিসাব করে।
  */
@@ -16,8 +27,15 @@ export function usePosCart(
   const [discountPercent, setDiscountPercent] = useState<number>(0);
   const [taxRate, setTaxRate] = useState<number>(0);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>("CASH");
-  const [paidAmount, setPaidAmount] = useState<number>(0);
+  const [paidAmount, setPaidAmountState] = useState<number>(0);
+  const [isManualPaid, setIsManualPaid] = useState<boolean>(false);
   const [clientSaleId, setClientSaleId] = useState<string>(() => generateClientSaleId());
+
+  const setPaidAmount = useCallback((value: number, manual: boolean = true) => {
+    const safeVal = toMoney(Math.max(0, Number(value) || 0));
+    setIsManualPaid(manual);
+    setPaidAmountState(safeVal);
+  }, []);
 
   // সাবটোটাল হিসাব (দশমিক ২ ডিজিট প্রিসিশন সহ)
   const subtotal = useMemo(() => {
@@ -44,13 +62,15 @@ export function usePosCart(
   }, [subtotal, discountAmount, taxAmount]);
 
   // গ্র্যান্ড টোটাল বা পেমেন্ট মেথড পরিবর্তিত হলে স্বয়ংক্রিয়ভাবে পেইড অ্যামাউন্ট নির্ধারণ
+  // (ম্যানুয়ালি আংশিক পেমেন্ট দেওয়া থাকলে সেটি ওভাররাইট করবে না)
   useEffect(() => {
     if (paymentMethod === "DUE" && !isWalkIn) {
-      setPaidAmount(0);
-    } else {
-      setPaidAmount(grandTotal);
+      setIsManualPaid(false);
+      setPaidAmountState(0);
+    } else if (!isManualPaid) {
+      setPaidAmountState(grandTotal);
     }
-  }, [grandTotal, paymentMethod, isWalkIn]);
+  }, [grandTotal, paymentMethod, isWalkIn, isManualPaid]);
 
   // ওয়াক-ইন কাস্টমার নির্বাচিত থাকলে আংশিক বা বাকি (Due) পেমেন্ট নিষিদ্ধ করা
   useEffect(() => {
@@ -59,10 +79,24 @@ export function usePosCart(
         setPaymentMethod("CASH");
       }
       if (toMoney(paidAmount) < toMoney(grandTotal)) {
-        setPaidAmount(grandTotal);
+        setIsManualPaid(false);
+        setPaidAmountState(grandTotal);
       }
     }
   }, [isWalkIn, grandTotal, paymentMethod, paidAmount]);
+
+  const setFullPaid = useCallback(() => {
+    setIsManualPaid(false);
+    setPaidAmountState(grandTotal);
+    setPaymentMethod((prev) => (prev === "DUE" ? "CASH" : prev));
+  }, [grandTotal]);
+
+  const setDuePaid = useCallback(() => {
+    if (isWalkIn) return;
+    setIsManualPaid(false);
+    setPaidAmountState(0);
+    setPaymentMethod("DUE");
+  }, [isWalkIn]);
 
   // বাকি বা বকেয়া পরিমাণ
   const dueAmount = useMemo(() => {
@@ -90,12 +124,13 @@ export function usePosCart(
           );
           return prev;
         }
+        const nextQty = toQty(existing.cartQuantity + 1);
         return prev.map((item) =>
           item.id === product.id
             ? {
                 ...item,
-                cartQuantity: toMoney(item.cartQuantity + 1),
-                lineTotal: toMoney((item.cartQuantity + 1) * toMoney(item.sellingPrice)),
+                cartQuantity: nextQty,
+                lineTotal: toMoney(nextQty * toMoney(item.sellingPrice)),
               }
             : item
         );
@@ -120,13 +155,13 @@ export function usePosCart(
     setCart((prev) =>
       prev.map((item) => {
         if (item.id === productId) {
-          const qty = toMoney(Math.max(0, quantityInput));
+          const qty = toQty(Math.max(0, quantityInput));
           const unitPrice = toMoney(item.sellingPrice);
           if (qty > item.stockQuantity) {
             onStockWarning(
               `Only ${item.stockQuantity} ${item.unit || "pcs"} available in stock for "${item.name}". Set to maximum.`
             );
-            const maxQty = item.stockQuantity;
+            const maxQty = toQty(item.stockQuantity);
             return { ...item, cartQuantity: maxQty, lineTotal: toMoney(maxQty * unitPrice) };
           }
           return {
@@ -149,7 +184,7 @@ export function usePosCart(
           return {
             ...item,
             sellingPrice: newPrice,
-            lineTotal: toMoney(item.cartQuantity * newPrice),
+            lineTotal: toMoney(toQty(item.cartQuantity) * newPrice),
           };
         }
         return item;
@@ -171,7 +206,8 @@ export function usePosCart(
     setCart([]);
     setDiscountPercent(0);
     setPaymentMethod("CASH");
-    setPaidAmount(0);
+    setIsManualPaid(false);
+    setPaidAmountState(0);
     setClientSaleId(generateClientSaleId());
   }, []);
 
@@ -190,6 +226,9 @@ export function usePosCart(
     setPaymentMethod,
     paidAmount,
     setPaidAmount,
+    isManualPaid,
+    setFullPaid,
+    setDuePaid,
     dueAmount,
     changeAmount,
     clientSaleId,

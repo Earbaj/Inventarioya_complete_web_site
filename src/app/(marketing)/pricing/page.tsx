@@ -88,8 +88,13 @@ export default function PricingPage() {
               <div>
                 <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-1">{pkg.name}</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mb-6">
-                  {pkg.maxBranches} {txt("টি ব্রাঞ্চ", "Branch" + (pkg.maxBranches > 1 ? "es" : ""))} •{" "}
-                  {txt("সর্বোচ্চ", "Up to")} {pkg.maxStaff} {txt("জন স্টাফ", "Staff")}
+                  {pkg.maxBranches === "unlimited"
+                    ? txt("আনলিমিটেড ব্রাঞ্চ", "Unlimited Branches")
+                    : `${pkg.maxBranches ?? 1} ${txt("টি ব্রাঞ্চ", Number(pkg.maxBranches ?? 1) > 1 ? "Branches" : "Branch")}`}{" "}
+                  •{" "}
+                  {pkg.maxStaff === "unlimited"
+                    ? txt("আনলিমিটেড স্টাফ", "Unlimited Staff")
+                    : `${txt("সর্বোচ্চ", "Up to")} ${pkg.maxStaff ?? 1} ${txt("জন স্টাফ", "Staff")}`}
                 </p>
 
                 <div className="flex items-baseline gap-1 mb-6">
@@ -129,7 +134,14 @@ export default function PricingPage() {
         </div>
 
         {/* Merchant Payment Details Guide */}
-        {paymentInfo && (
+        {paymentInfo &&
+          (paymentInfo.bkashNumber ||
+            paymentInfo.nagadNumber ||
+            paymentInfo.rocketNumber ||
+            paymentInfo.bankDetails ||
+            paymentInfo.bankAccount ||
+            (paymentInfo.instructions && paymentInfo.instructions.length > 0) ||
+            (paymentInfo.instructionNotes && paymentInfo.instructionNotes.length > 0)) && (
           <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-8 sm:p-10 max-w-4xl mx-auto shadow-xl transition-colors">
             <div className="flex items-center gap-3 mb-6">
               <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
@@ -140,54 +152,67 @@ export default function PricingPage() {
                   {txt("স্থানীয় পেমেন্ট মাধ্যম ও মার্চেন্ট নম্বর", "Local Payment Gateway & Merchant Numbers")}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {txt("গৃহীত মাধ্যম: বিকাশ, নগদ, রকেট এবং ব্যাংক ট্রান্সফার", "Accepted methods: bKash, Nagad, Rocket, and Bank Transfer")}
+                  {txt("গৃহীত মাধ্যম: বিকাশ, নগদ এবং ব্যাংক ট্রান্সফার", "Accepted methods: bKash, Nagad, and Bank Transfer")}
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                <p className="text-xs font-semibold text-pink-600 dark:text-pink-400 uppercase">
-                  {txt("বিকাশ মার্চেন্ট", "bKash Merchant")}
-                </p>
-                <p className="text-sm font-bold text-slate-900 dark:text-white mt-1 font-mono">{paymentInfo.bkashNumber}</p>
-                <span className="text-[10px] text-slate-500">{txt("'Make Payment' করুন", "Use 'Make Payment'")}</span>
-              </div>
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                <p className="text-xs font-semibold text-orange-600 dark:text-orange-400 uppercase">
-                  {txt("নগদ মার্চেন্ট", "Nagad Merchant")}
-                </p>
-                <p className="text-sm font-bold text-slate-900 dark:text-white mt-1 font-mono">{paymentInfo.nagadNumber}</p>
-                <span className="text-[10px] text-slate-500">{txt("মার্চেন্ট পেমেন্ট", "Merchant Payment")}</span>
-              </div>
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                <p className="text-xs font-semibold text-purple-600 dark:text-purple-400 uppercase">
-                  {txt("রকেট পার্সোনাল", "Rocket Personal")}
-                </p>
-                <p className="text-sm font-bold text-slate-900 dark:text-white mt-1 font-mono">{paymentInfo.rocketNumber}</p>
-                <span className="text-[10px] text-slate-500">{txt("সেন্ড মানি করুন", "Send Money")}</span>
-              </div>
+            <div className={`grid grid-cols-1 ${paymentInfo.rocketNumber ? "sm:grid-cols-3" : "sm:grid-cols-2"} gap-4 mb-6`}>
+              {paymentInfo.bkashNumber && (
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <p className="text-xs font-semibold text-pink-600 dark:text-pink-400 uppercase">
+                    {txt("বিকাশ মার্চেন্ট", "bKash Merchant")}
+                  </p>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white mt-1 font-mono">{paymentInfo.bkashNumber}</p>
+                  <span className="text-[10px] text-slate-500">{txt("'Make Payment' করুন", "Use 'Make Payment'")}</span>
+                </div>
+              )}
+              {paymentInfo.nagadNumber && (
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <p className="text-xs font-semibold text-orange-600 dark:text-orange-400 uppercase">
+                    {txt("নগদ মার্চেন্ট", "Nagad Merchant")}
+                  </p>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white mt-1 font-mono">{paymentInfo.nagadNumber}</p>
+                  <span className="text-[10px] text-slate-500">{txt("মার্চেন্ট পেমেন্ট", "Merchant Payment")}</span>
+                </div>
+              )}
+              {paymentInfo.rocketNumber && (
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <p className="text-xs font-semibold text-purple-600 dark:text-purple-400 uppercase">
+                    {txt("রকেট পার্সোনাল", "Rocket Personal")}
+                  </p>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white mt-1 font-mono">{paymentInfo.rocketNumber}</p>
+                  <span className="text-[10px] text-slate-500">{txt("সেন্ড মানি করুন", "Send Money")}</span>
+                </div>
+              )}
             </div>
 
-            {paymentInfo.bankAccount && (
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 mb-6 text-xs space-y-1">
-                <p className="font-bold text-slate-900 dark:text-white">
-                  {txt("ব্যাংক অ্যাকাউন্ট ট্রান্সফারের তথ্য:", "Bank Account Transfer Details:")}
-                </p>
-                <p className="text-slate-600 dark:text-slate-300">
-                  {txt("ব্যাংক:", "Bank:")} <span className="text-slate-900 dark:text-white font-medium">{paymentInfo.bankAccount.bankName}</span>
-                </p>
-                <p className="text-slate-600 dark:text-slate-300">
-                  {txt("হিসাবের নাম:", "Account Name:")} <span className="text-slate-900 dark:text-white font-medium">{paymentInfo.bankAccount.accountName}</span>
-                </p>
-                <p className="text-slate-600 dark:text-slate-300">
-                  {txt("হিসাব নম্বর:", "A/C Number:")} <span className="text-slate-900 dark:text-white font-mono font-medium">{paymentInfo.bankAccount.accountNumber}</span> ({paymentInfo.bankAccount.branchName})
-                </p>
-              </div>
-            )}
+            {(() => {
+              const bank = paymentInfo.bankDetails || paymentInfo.bankAccount;
+              if (!bank) return null;
+              const branchLabel =
+                paymentInfo.bankDetails?.branch || paymentInfo.bankAccount?.branchName;
+              return (
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 mb-6 text-xs space-y-1">
+                  <p className="font-bold text-slate-900 dark:text-white">
+                    {txt("ব্যাংক অ্যাকাউন্ট ট্রান্সফারের তথ্য:", "Bank Account Transfer Details:")}
+                  </p>
+                  <p className="text-slate-600 dark:text-slate-300">
+                    {txt("ব্যাংক:", "Bank:")} <span className="text-slate-900 dark:text-white font-medium">{bank.bankName}</span>
+                  </p>
+                  <p className="text-slate-600 dark:text-slate-300">
+                    {txt("হিসাবের নাম:", "Account Name:")} <span className="text-slate-900 dark:text-white font-medium">{bank.accountName}</span>
+                  </p>
+                  <p className="text-slate-600 dark:text-slate-300">
+                    {txt("হিসাব নম্বর:", "A/C Number:")} <span className="text-slate-900 dark:text-white font-mono font-medium">{bank.accountNumber}</span>
+                    {branchLabel ? ` (${branchLabel})` : ""}
+                  </p>
+                </div>
+              );
+            })()}
 
             <div className="space-y-1.5 text-xs text-slate-500 dark:text-slate-400">
-              {paymentInfo.instructionNotes?.map((note, idx) => (
+              {(paymentInfo.instructions || paymentInfo.instructionNotes || []).map((note, idx) => (
                 <p key={idx} className="flex items-start gap-2">
                   <span className="text-indigo-600 dark:text-indigo-400 font-bold">•</span>
                   <span>{note}</span>

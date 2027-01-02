@@ -96,11 +96,10 @@ export async function downloadCustomerStatementPdf(params: CustomerPdfParams): P
 
     const rows = ledgerEntries.map((entry, idx) => {
       const amtNum = Number(entry.amount || 0);
-      const isDebit = entry.type === "sale" || amtNum < 0;
-      const isCredit =
-        entry.type === "return" ||
-        entry.type === "payment" ||
-        (amtNum > 0 && entry.type !== "opening");
+      const entryType = (entry.type || "").toLowerCase();
+      // Mutually exclusive debit/credit classification
+      const isCredit = entryType === "return" || entryType === "payment" || (entryType !== "sale" && entryType !== "opening" && amtNum > 0);
+      const isDebit = !isCredit && (entryType === "sale" || (entryType === "opening" && amtNum < 0) || amtNum < 0);
       const balNum = Number(entry.newBalance || 0);
       const balLabel =
         balNum < 0
@@ -115,7 +114,7 @@ export async function downloadCustomerStatementPdf(params: CustomerPdfParams): P
         safePdfText(entry.type).toUpperCase(),
         safePdfText(entry.description, "-"),
         isDebit ? formatPdfMoney(Math.abs(amtNum)) : "-",
-        isCredit ? formatPdfMoney(amtNum) : "-",
+        isCredit ? formatPdfMoney(Math.abs(amtNum)) : "-",
         balLabel,
       ];
     });
@@ -173,7 +172,9 @@ export async function downloadCustomerStatementPdf(params: CustomerPdfParams): P
   y += 6;
 
   const bulkRows = allCustomers.map((c, idx) => {
-    const bal = Number((c as any).currentBalance ?? (c as any).balance ?? 0);
+    const rawBal =
+      (c as any).closingBalance ?? (c as any).currentBalance ?? (c as any).balance ?? 0;
+    const bal = Number(rawBal);
     const due = bal < 0 ? Math.abs(bal) : Number((c as any).totalDue ?? (c as any).dueBalance ?? 0);
     return [
       String(idx + 1),

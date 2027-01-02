@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
-import { AIService } from "@/lib/api/client";
+import { AIService, AuthService } from "@/lib/api/client";
 import { AIDemandForecast, AIBusinessAdvice, AIQuotaStatus } from "@/types";
 import {
   Sparkles,
@@ -25,11 +25,18 @@ export default function AiAdvisorPage() {
   const [quota, setQuota] = useState<AIQuotaStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [initialChecking, setInitialChecking] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
 
-  // Initial load: ONLY check localStorage cache & lightweight quota status. NEVER auto-hit AI endpoints!
+  const getCacheKey = () => {
+    const currentUser = AuthService.getCurrentUser();
+    const tenantId = currentUser?.shopId || currentUser?.id || currentUser?.uid || "anonymous";
+    const currentMonthKey = new Date().toISOString().slice(0, 7);
+    return `inventarioya_ai_data_${tenantId}_${currentMonthKey}`;
+  };
+
+  // Initial load: ONLY check tenant-scoped localStorage cache & lightweight quota status. NEVER auto-hit AI endpoints!
   useEffect(() => {
-    const currentMonthKey = new Date().toISOString().slice(0, 7); // e.g. "2026-10"
-    const cacheKey = `inventarioya_ai_data_${currentMonthKey}`;
+    const cacheKey = getCacheKey();
 
     try {
       const saved = localStorage.getItem(cacheKey);
@@ -59,44 +66,54 @@ export default function AiAdvisorPage() {
       });
   }, []);
 
-  // Explicit user action ONLY: Trigger Gemini AI analysis
+  // Explicit user action ONLY: Trigger Gemini AI analysis sequentially to respect quota=1
   async function runManualAIAnalysis() {
-    if (quota && (quota.isLimitReached || quota.usedThisMonth >= 1)) {
+    if (quota && (quota.isLimitReached || quota.usedThisMonth >= quota.monthlyLimit)) {
       return;
     }
 
     setLoading(true);
+    setErrorMessage("");
     try {
-      const [fData, aData, qData] = await Promise.all([
-        AIService.getDemandForecast(),
-        AIService.getBusinessAdvisor(),
-        AIService.getQuotaStatus(),
-      ]);
-
+      // Run demand forecast first (consumes at most 1 quota unit)
+      const fData = await AIService.getDemandForecast();
       const validForecasts = Array.isArray(fData) ? fData : [];
-      const validAdvice = aData && typeof aData === "object" && Array.isArray(aData.insights) ? aData : null;
-
       setForecasts(validForecasts);
-      setAdvice(validAdvice);
 
-      if (qData) {
-        setQuota(qData);
-      } else {
-        setQuota((prev) =>
-          prev
-            ? { ...prev, usedThisMonth: prev.usedThisMonth + 1, isLimitReached: true }
-            : null
-        );
+      // Re-check quota before calling a second AI endpoint to avoid exceeding monthly limit
+      const qAfterDemand = await AIService.getQuotaStatus().catch(() => null);
+      let validAdvice: AIBusinessAdvice | null = null;
+      const canRunSecond =
+        qAfterDemand &&
+        !qAfterDemand.isLimitReached &&
+        qAfterDemand.usedThisMonth < qAfterDemand.monthlyLimit;
+
+      if (canRunSecond) {
+        const aData = await AIService.getBusinessAdvisor();
+        validAdvice =
+          aData && typeof aData === "object" && Array.isArray(aData.insights) ? aData : null;
+        setAdvice(validAdvice);
+        const qFinal = await AIService.getQuotaStatus().catch(() => qAfterDemand);
+        if (qFinal) setQuota(qFinal);
+      } else if (qAfterDemand) {
+        setQuota(qAfterDemand);
       }
 
-      // Save to localStorage for current month so re-visiting the page NEVER re-hits the AI API!
-      const currentMonthKey = new Date().toISOString().slice(0, 7);
-      localStorage.setItem(
-        `inventarioya_ai_data_${currentMonthKey}`,
-        JSON.stringify({ forecasts: validForecasts, advice: validAdvice })
-      );
-    } catch (err) {
+      // Only persist real successful responses scoped by shopId/userId
+      if (validForecasts.length > 0 || validAdvice) {
+        try {
+          localStorage.setItem(
+            getCacheKey(),
+            JSON.stringify({ forecasts: validForecasts, advice: validAdvice })
+          );
+        } catch {}
+      }
+    } catch (err: any) {
       console.error("Failed to execute AI analysis", err);
+      setErrorMessage(
+        err?.message ||
+          txt("এআই বিশ্লেষণ চালানো যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।", "Failed to execute AI analysis. Please try again.")
+      );
     } finally {
       setLoading(false);
     }
@@ -162,6 +179,14 @@ export default function AiAdvisorPage() {
             </span>
           </button>
         </div>
+
+        {/* Error Notice */}
+        {errorMessage && (
+          <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-300 flex items-start gap-3 text-xs leading-relaxed shadow-sm">
+            <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+            <span>{errorMessage}</span>
+          </div>
+        )}
 
         {/* Quota Limit Notice */}
         {isQuotaReached && (

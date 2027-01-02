@@ -41,6 +41,7 @@ export interface SystemHealthData {
 export interface SystemHealthCardsProps {
   systemHealth: SystemHealthData | null;
   healthLoading: boolean;
+  healthError?: string | null;
   onRefresh: () => void;
 }
 
@@ -51,9 +52,11 @@ export interface SystemHealthCardsProps {
 export function SystemHealthCards({
   systemHealth,
   healthLoading,
+  healthError,
   onRefresh,
 }: SystemHealthCardsProps) {
   const { txt } = useLanguage();
+  const isUnavailable = !healthLoading && !systemHealth;
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -75,23 +78,30 @@ export function SystemHealthCards({
           </div>
           <span
             className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-              (systemHealth?.database?.usagePercentage ?? 0) > 80
+              isUnavailable
+                ? "bg-rose-500/20 text-rose-400 border border-rose-500/30"
+                : (systemHealth?.database?.usagePercentage ?? 0) > 80
                 ? "bg-rose-500/20 text-rose-400 border border-rose-500/30"
                 : "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
             }`}
           >
-            {systemHealth?.database?.status || "HEALTHY"}
+            {healthLoading
+              ? txt("লোড হচ্ছে", "LOADING")
+              : systemHealth?.database?.status || txt("অপ্রাপ্য", "UNAVAILABLE")}
           </span>
         </div>
 
         <div className="space-y-2">
           <div className="flex items-baseline justify-between text-xs">
             <span className="text-xl font-black text-white font-mono">
-              {systemHealth?.database?.usedFormatted ?? "14.8 MB"}
+              {healthLoading ? "—" : systemHealth?.database?.usedFormatted ?? "N/A"}
             </span>
             <span className="text-slate-400 text-[11px] font-mono">
-              / {systemHealth?.database?.limitFormatted ?? "500 MB"} (
-              {systemHealth?.database?.usagePercentage ?? 2.96}%)
+              {systemHealth?.database
+                ? `/ ${systemHealth.database.limitFormatted ?? "500 MB"} (${systemHealth.database.usagePercentage ?? 0}%)`
+                : healthError
+                ? txt("ডেটা পাওয়া যায়নি", "Telemetry unavailable")
+                : ""}
             </span>
           </div>
 
@@ -106,10 +116,11 @@ export function SystemHealthCards({
                   : "bg-emerald-500"
               }`}
               style={{
-                width: `${Math.max(
-                  2,
-                  Math.min(100, systemHealth?.database?.usagePercentage ?? 3)
-                )}%`,
+                width: `${
+                  systemHealth?.database?.usagePercentage !== undefined
+                    ? Math.max(0, Math.min(100, systemHealth.database.usagePercentage))
+                    : 0
+                }%`,
               }}
             />
           </div>
@@ -117,7 +128,7 @@ export function SystemHealthCards({
           <div className="flex items-center justify-between text-[10px] text-slate-500 pt-1">
             <span>{txt("অবশিষ্ট খালি জায়গা:", "Free remaining:")}</span>
             <span className="font-mono text-slate-300 font-semibold">
-              {systemHealth?.database?.remainingFormatted ?? "485.2 MB"}
+              {systemHealth?.database?.remainingFormatted ?? "N/A"}
             </span>
           </div>
         </div>
@@ -141,23 +152,30 @@ export function SystemHealthCards({
           </div>
           <span
             className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-              (systemHealth?.server?.ramPercentage ?? 0) > 80
+              isUnavailable
+                ? "bg-rose-500/20 text-rose-400 border border-rose-500/30"
+                : (systemHealth?.server?.ramPercentage ?? 0) > 80
                 ? "bg-rose-500/20 text-rose-400 border border-rose-500/30"
                 : "bg-indigo-500/20 text-indigo-400 border border-indigo-500/30"
             }`}
           >
-            {systemHealth?.server?.status || "OPTIMAL"}
+            {healthLoading
+              ? txt("লোড হচ্ছে", "LOADING")
+              : systemHealth?.server?.status || txt("অপ্রাপ্য", "UNAVAILABLE")}
           </span>
         </div>
 
         <div className="space-y-2">
           <div className="flex items-baseline justify-between text-xs">
             <span className="text-xl font-black text-white font-mono">
-              {systemHealth?.server?.ramUsedFormatted ?? "108.4 MB"}
+              {healthLoading ? "—" : systemHealth?.server?.ramUsedFormatted ?? "N/A"}
             </span>
             <span className="text-slate-400 text-[11px] font-mono">
-              / {systemHealth?.server?.ramLimitFormatted ?? "512 MB"} (
-              {systemHealth?.server?.ramPercentage ?? 21.17}%)
+              {systemHealth?.server
+                ? `/ ${systemHealth.server.ramLimitFormatted ?? "512 MB"} (${systemHealth.server.ramPercentage ?? 0}%)`
+                : healthError
+                ? txt("ডেটা পাওয়া যায়নি", "Telemetry unavailable")
+                : ""}
             </span>
           </div>
 
@@ -172,10 +190,11 @@ export function SystemHealthCards({
                   : "bg-indigo-500"
               }`}
               style={{
-                width: `${Math.max(
-                  4,
-                  Math.min(100, systemHealth?.server?.ramPercentage ?? 21)
-                )}%`,
+                width: `${
+                  systemHealth?.server?.ramPercentage !== undefined
+                    ? Math.max(0, Math.min(100, systemHealth.server.ramPercentage))
+                    : 0
+                }%`,
               }}
             />
           </div>
@@ -183,7 +202,7 @@ export function SystemHealthCards({
           <div className="flex items-center justify-between text-[10px] text-slate-500 pt-1">
             <span>{txt("হিপ মেমোরি:", "Heap used:")}</span>
             <span className="font-mono text-slate-300 font-semibold">
-              {systemHealth?.server?.heapUsedMb
+              {systemHealth?.server?.heapUsedMb !== undefined
                 ? `${systemHealth.server.heapUsedMb} MB`
                 : "N/A"}
             </span>
@@ -225,14 +244,21 @@ export function SystemHealthCards({
           </div>
 
           <div className="flex items-center gap-2 my-1">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-            </span>
-            <span className="text-base font-bold text-white font-mono">
-              {systemHealth?.server?.uptimeFormatted ?? "Active Live"}
+            {!isUnavailable && (
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+              </span>
+            )}
+            <span className={`text-base font-bold font-mono ${isUnavailable ? "text-rose-400" : "text-white"}`}>
+              {healthLoading
+                ? txt("লোড হচ্ছে...", "Loading...")
+                : systemHealth?.server?.uptimeFormatted ?? txt("টেলিমেট্রি পাওয়া যায়নি", "Unavailable")}
             </span>
           </div>
+          {healthError && (
+            <p className="text-[10px] text-rose-400 mt-1 leading-snug">{healthError}</p>
+          )}
         </div>
 
         <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-400">
@@ -245,10 +271,12 @@ export function SystemHealthCards({
                   "বিক্রি",
                   "sales"
                 )}`
-              : txt("১০০% সুরক্ষিত ক্লাউড", "100% Protected Cloud")}
+              : isUnavailable
+              ? txt("সার্ভার ডেটা লোড হয়নি", "Metrics unavailable")
+              : txt("লোড হচ্ছে...", "Loading metrics...")}
           </span>
-          <span className="font-mono text-emerald-400 font-semibold">
-            {txt("অনলাইন", "ONLINE")}
+          <span className={`font-mono font-semibold ${isUnavailable ? "text-rose-400" : "text-emerald-400"}`}>
+            {healthLoading ? "..." : isUnavailable ? txt("অপ্রাপ্য", "OFFLINE") : txt("অনলাইন", "ONLINE")}
           </span>
         </div>
       </div>

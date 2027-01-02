@@ -55,8 +55,8 @@ export function Thermal80mmReceipt({
           <h2 className="text-sm font-bold tracking-wider uppercase">
             {shopName}
           </h2>
-          <p className="text-[10px] text-slate-600">{shopAddress || txt("ঢাকা, বাংলাদেশ", "Dhaka, Bangladesh")}</p>
-          <p className="text-[10px] text-slate-600">{txt("ফোন:", "Tel:")} {shopPhone || "+880 1700-000000"}</p>
+          {shopAddress && <p className="text-[10px] text-slate-600">{shopAddress}</p>}
+          {shopPhone && <p className="text-[10px] text-slate-600">{txt("ফোন:", "Tel:")} {shopPhone}</p>}
           {shopEmail && <p className="text-[9px] text-slate-500">{txt("ইমেইল:", "Email:")} {shopEmail}</p>}
           <p className="text-[10px] font-bold mt-1 bg-slate-100 py-0.5">{txt("ক্যাশ রসিদ ও মেমো", "RETAIL POS RECEIPT")}</p>
         </div>
@@ -105,7 +105,7 @@ export function Thermal80mmReceipt({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {activeInv.items.map((item, idx) => (
+              {(activeInv.items || []).map((item, idx) => (
                 <tr key={idx}>
                   <td className="py-1 pr-1 font-sans text-[10px] font-medium leading-tight">
                     {item.name || item.productName}

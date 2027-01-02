@@ -11,7 +11,7 @@ import {
   AICustomerCreditScore,
   CustomerPaymentHistoryItem,
 } from "@/types";
-import { formatCurrency, formatDate, downloadCsvFile, extractPersonName, toMoney } from "@/lib/utils";
+import { formatCurrency, formatDate, downloadCsvFile, extractPersonName, toMoney, isSafeImageUrl } from "@/lib/utils";
 import {
   Users,
   Search,
@@ -189,9 +189,15 @@ export default function CustomersPage() {
   const [selectedCustomerScore, setSelectedCustomerScore] = useState<AICustomerCreditScore | null>(null);
   const [evaluatingId, setEvaluatingId] = useState<string | null>(null);
 
-  // Check permissions
-  const canEditCustomers = user?.role === "admin" || user?.permissions?.canEditCustomers !== false;
-  const canExportExcel = user?.role === "admin" || user?.permissions?.canExportExcel !== false;
+  // Check permissions (fail-closed until user/permissions explicitly grant access)
+  const canEditCustomers =
+    user?.role === "admin" ||
+    user?.role === "superadmin" ||
+    Boolean(user?.permissions?.canEditCustomers);
+  const canExportExcel =
+    user?.role === "admin" ||
+    user?.role === "superadmin" ||
+    Boolean(user?.permissions?.canExportExcel);
 
   const showToast = (message: string, type: "success" | "error" = "success") => {
     setNotification({ type, message });
@@ -373,12 +379,15 @@ export default function CustomersPage() {
     }
   };
 
-  // Open Ledger Statement History Modal
+  // Open Ledger Statement History Modal (reset stale date/sort filters from prior customer)
   const handleOpenLedger = async (customer: Customer) => {
     setActiveCustomer(customer);
+    setLedgerStartDate("");
+    setLedgerEndDate("");
+    setLedgerSortOrder("asc");
     setShowLedgerModal(true);
     setLedgerPage(1);
-    loadLedger(customer.id, 1, ledgerStartDate, ledgerEndDate, ledgerSortOrder);
+    loadLedger(customer.id, 1, "", "", "asc");
   };
 
   const loadLedger = async (
@@ -572,6 +581,25 @@ export default function CustomersPage() {
     return null;
   };
 
+  // Helper: mutually exclusive debit/credit classification matching backend sign convention
+  // Backend: negative balance/opening = DUE (debit), positive = ADVANCE/credit/payment
+  const classifyLedgerAmounts = (entry: CustomerLedgerEntry): { isDebit: boolean; isCredit: boolean; debitVal: number; creditVal: number } => {
+    const amt = toMoney(entry.amount);
+    if (entry.type === "sale") {
+      return { isDebit: true, isCredit: false, debitVal: Math.abs(amt), creditVal: 0 };
+    }
+    if (entry.type === "payment" || entry.type === "return") {
+      return { isDebit: false, isCredit: true, debitVal: 0, creditVal: Math.abs(amt) };
+    }
+    if (amt < 0) {
+      return { isDebit: true, isCredit: false, debitVal: Math.abs(amt), creditVal: 0 };
+    }
+    if (amt > 0 && entry.type !== "opening") {
+      return { isDebit: false, isCredit: true, debitVal: 0, creditVal: amt };
+    }
+    return { isDebit: false, isCredit: false, debitVal: 0, creditVal: 0 };
+  };
+
   // Compute statement financial summary based on active date range
   const computeStatementFinancials = (
     cust: Customer,
@@ -579,7 +607,8 @@ export default function CustomersPage() {
     startDate: string,
     endDate: string
   ) => {
-    let periodOpening = Number(cust.openingBalance || 0);
+    const rawOpening = toMoney(cust.openingBalance || 0);
+    let periodOpening = rawOpening < 0 ? Math.abs(rawOpening) : 0;
 
     let startTs: number | null = null;
     if (startDate) {
@@ -631,22 +660,20 @@ export default function CustomersPage() {
         if (entriesBefore.length > 0) {
           const lastBefore = entriesBefore[entriesBefore.length - 1];
           if (lastBefore.newBalance !== undefined && lastBefore.newBalance !== null && lastBefore.newBalance !== "") {
-            const lastBal = Number(lastBefore.newBalance);
-            periodOpening = lastBal < 0 ? Math.abs(lastBal) : (lastBal > 0 ? lastBal : 0);
+            const lastBal = toMoney(lastBefore.newBalance);
+            // Negative balance = DUE; positive balance = ADVANCE (not due)
+            periodOpening = lastBal < 0 ? Math.abs(lastBal) : 0;
           } else {
-            let running = Number(cust.openingBalance || 0);
+            let signedBal = toMoney(cust.openingBalance || 0);
             for (const eb of entriesBefore) {
-              const amt = Number(eb.amount || 0);
-              if (eb.type === "sale" || amt < 0) {
-                running += Math.abs(amt);
-              } else if (eb.type === "payment" || eb.type === "return" || (amt > 0 && eb.type !== "opening")) {
-                running = Math.max(0, running - amt);
-              }
+              const { debitVal, creditVal } = classifyLedgerAmounts(eb);
+              signedBal = toMoney(signedBal - debitVal + creditVal);
             }
-            periodOpening = running;
+            periodOpening = signedBal < 0 ? Math.abs(signedBal) : 0;
           }
         } else {
-          periodOpening = Number(cust.openingBalance || 0);
+          const initOpening = toMoney(cust.openingBalance || 0);
+          periodOpening = initOpening < 0 ? Math.abs(initOpening) : 0;
         }
       }
 
@@ -665,34 +692,32 @@ export default function CustomersPage() {
       });
     }
 
-    // 3. Purchases (Debits) in the period
+    // 3. Purchases (Debits) in the period (exclude opening entries from purchases movement)
     const totalPurchases = toMoney(
       periodEntries.reduce((sum, e) => {
-        const amt = toMoney(e.amount);
-        if (e.type === "sale" || amt < 0) return sum + Math.abs(amt);
-        return sum;
+        if (e.type === "opening") return sum;
+        const { debitVal } = classifyLedgerAmounts(e);
+        return sum + debitVal;
       }, 0)
     );
 
-    // 4. Payments and Returns (Credits) in the period
+    // 4. Payments and Returns (Credits) in the period (exclude opening entries from payment movement)
     const totalPaid = toMoney(
       periodEntries.reduce((sum, e) => {
-        const amt = toMoney(e.amount);
-        if (e.type === "return" || e.type === "payment" || (amt > 0 && e.type !== "opening")) {
-          return sum + amt;
-        }
-        return sum;
+        if (e.type === "opening") return sum;
+        const { creditVal } = classifyLedgerAmounts(e);
+        return sum + creditVal;
       }, 0)
     );
 
-    // 5. Net Outstanding Due at the end of the period
+    // 5. Net Outstanding Due at the end of the period (negative balance = DUE, positive = ADVANCE)
     let outstandingDue = 0;
     if (startTs !== null || endTs !== null) {
       if (periodEntries.length > 0) {
         const lastEntry = periodEntries[periodEntries.length - 1];
         if (lastEntry.newBalance !== undefined && lastEntry.newBalance !== null && lastEntry.newBalance !== "") {
           const bal = toMoney(lastEntry.newBalance);
-          outstandingDue = bal < 0 ? toMoney(Math.abs(bal)) : (bal > 0 ? bal : 0);
+          outstandingDue = bal < 0 ? toMoney(Math.abs(bal)) : 0;
         } else {
           outstandingDue = toMoney(Math.max(0, periodOpening + totalPurchases - totalPaid));
         }
@@ -1052,8 +1077,8 @@ export default function CustomersPage() {
         </div>
 
         {/* Customers Table */}
-        <div className="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-sm">
-          <div className="overflow-x-auto min-h-[320px]">
+        <div className="rounded-2xl bg-slate-900 border border-slate-800 shadow-sm overflow-visible">
+          <div className="overflow-x-auto pb-28 -mb-28 min-h-[360px]">
             <table className="w-full min-w-[850px] text-left text-xs">
               <thead className="bg-slate-950/60 text-slate-400 uppercase tracking-wider font-semibold border-b border-slate-800">
                 <tr>
@@ -1950,8 +1975,8 @@ export default function CustomersPage() {
                   <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">৳</span>
                   <input
                     type="number"
-                    step="any"
-                    min="1"
+                    step="0.01"
+                    min="0.01"
                     required
                     value={paymentAmount}
                     onChange={(e) => setPaymentAmount(e.target.value)}
@@ -2015,16 +2040,16 @@ export default function CustomersPage() {
                 </div>
               </div>
 
-              {/* Payment Purpose / Summary Note Field */}
+              {/* Payment Purpose / Summary Note Field (Local reference only — not persisted by backend API) */}
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  {txt("জমার বিবরণ / নোট (Purpose / Summary)", "Payment Purpose / Note (Optional)")}
+                  {txt("জমার বিবরণ / নোট (ঐচ্ছিক — শুধু এই পর্দার জন্য)", "Payment Note (Optional — local only)")}
                 </label>
                 <input
                   type="text"
                   value={paymentNote}
                   onChange={(e) => setPaymentNote(e.target.value)}
-                  placeholder={txt("কী বাবদ টাকা জমা দিল? (উদাঃ পূর্বের চালানের বাকি, আংশিক পরিশোধ)", "e.g. Previous invoice due, partial payment")}
+                  placeholder={txt("কী বাবদ টাকা জমা দিল? (সার্ভারে সংরক্ষিত হয় না)", "Local reference only (not stored on server)")}
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 transition-colors"
                 />
               </div>
@@ -2781,7 +2806,7 @@ export default function CustomersPage() {
                         <div className="border-b-2 border-slate-900 pb-5">
                           <div className="flex justify-between items-start gap-4">
                             <div className="flex items-start gap-3.5">
-                              {pdfLogoUrl && (
+                              {pdfLogoUrl && isSafeImageUrl(pdfLogoUrl) && (
                                 <img
                                   src={pdfLogoUrl}
                                   alt={pdfShopName}
@@ -2798,12 +2823,16 @@ export default function CustomersPage() {
                                 <p className="text-[11px] text-slate-700 font-semibold mt-0.5">
                                   Smart Cloud POS & Customer Ledger System
                                 </p>
-                                <p className="text-[11px] text-slate-600 mt-1">
-                                  {pdfShopAddress || "Dhaka, Bangladesh"}
-                                </p>
-                                <p className="text-[11px] text-slate-600">
-                                  Phone: {pdfShopPhone || "+880 1700-000000"}
-                                </p>
+                                {pdfShopAddress && (
+                                  <p className="text-[11px] text-slate-600 mt-1">
+                                    {pdfShopAddress}
+                                  </p>
+                                )}
+                                {pdfShopPhone && (
+                                  <p className="text-[11px] text-slate-600">
+                                    Phone: {pdfShopPhone}
+                                  </p>
+                                )}
                                 {pdfShopEmail && (
                                   <p className="text-[10px] text-slate-500">
                                     Email: {pdfShopEmail}
@@ -2931,14 +2960,7 @@ export default function CustomersPage() {
                                 </tr>
                               ) : (
                                 pdfLedgerEntries.map((entry, idx) => {
-                                  const amtNum = Number(entry.amount || 0);
-                                  const isDebit = entry.type === "sale" || amtNum < 0;
-                                  const isCredit =
-                                    entry.type === "return" ||
-                                    entry.type === "payment" ||
-                                    (amtNum > 0 && entry.type !== "opening");
-                                  const debitVal = isDebit ? Math.abs(amtNum) : 0;
-                                  const creditVal = isCredit ? amtNum : 0;
+                                  const { debitVal, creditVal } = classifyLedgerAmounts(entry);
                                   const balNum = Number(entry.newBalance || 0);
 
                                   return (
@@ -3064,7 +3086,7 @@ export default function CustomersPage() {
                         {/* Modern Corporate Header */}
                         <div className="flex justify-between items-start border-b border-slate-200 pb-5">
                           <div className="flex items-start gap-4">
-                            {pdfLogoUrl ? (
+                            {pdfLogoUrl && isSafeImageUrl(pdfLogoUrl) ? (
                               <img
                                 src={pdfLogoUrl}
                                 alt={pdfShopName}
@@ -3082,13 +3104,17 @@ export default function CustomersPage() {
                               <h1 className="text-xl font-bold tracking-tight text-slate-900">
                                 {pdfShopName}
                               </h1>
-                              <p className="text-xs text-slate-500 mt-0.5">
-                                {pdfShopAddress || "Dhaka, Bangladesh"}
-                              </p>
-                              <div className="flex items-center gap-3 text-xs text-slate-500 mt-1">
-                                <span>Tel: {pdfShopPhone || "+880 1700-000000"}</span>
-                                {pdfShopEmail && <span>• {pdfShopEmail}</span>}
-                              </div>
+                              {pdfShopAddress && (
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                  {pdfShopAddress}
+                                </p>
+                              )}
+                              {(pdfShopPhone || pdfShopEmail) && (
+                                <div className="flex items-center gap-3 text-xs text-slate-500 mt-1">
+                                  {pdfShopPhone && <span>Tel: {pdfShopPhone}</span>}
+                                  {pdfShopEmail && <span>{pdfShopPhone ? "• " : ""}{pdfShopEmail}</span>}
+                                </div>
+                              )}
                             </div>
                           </div>
                           <div className="text-right">
@@ -3215,14 +3241,7 @@ export default function CustomersPage() {
                                 </tr>
                               ) : (
                                 pdfLedgerEntries.map((entry, idx) => {
-                                  const amtNum = Number(entry.amount || 0);
-                                  const isDebit = entry.type === "sale" || amtNum < 0;
-                                  const isCredit =
-                                    entry.type === "return" ||
-                                    entry.type === "payment" ||
-                                    (amtNum > 0 && entry.type !== "opening");
-                                  const debitVal = isDebit ? Math.abs(amtNum) : 0;
-                                  const creditVal = isCredit ? amtNum : 0;
+                                  const { debitVal, creditVal } = classifyLedgerAmounts(entry);
                                   const balNum = Number(entry.newBalance || 0);
 
                                   return (
@@ -3397,14 +3416,7 @@ export default function CustomersPage() {
                               </tr>
                             ) : (
                               pdfLedgerEntries.map((entry, idx) => {
-                                const amtNum = Number(entry.amount || 0);
-                                const isDebit = entry.type === "sale" || amtNum < 0;
-                                const isCredit =
-                                  entry.type === "return" ||
-                                  entry.type === "payment" ||
-                                  (amtNum > 0 && entry.type !== "opening");
-                                const debitVal = isDebit ? Math.abs(amtNum) : 0;
-                                const creditVal = isCredit ? amtNum : 0;
+                                const { debitVal, creditVal } = classifyLedgerAmounts(entry);
                                 const balNum = Number(entry.newBalance || 0);
 
                                 return (
@@ -3478,8 +3490,8 @@ export default function CustomersPage() {
                         {/* Thermal Shop Header */}
                         <div className="text-center space-y-0.5">
                           <h1 className="text-sm font-black uppercase tracking-wider">{pdfShopName}</h1>
-                          <p className="text-[10px]">{pdfShopAddress || "Dhaka, Bangladesh"}</p>
-                          <p className="text-[10px]">Tel: {pdfShopPhone || "+880 1700-000000"}</p>
+                          {pdfShopAddress && <p className="text-[10px]">{pdfShopAddress}</p>}
+                          {pdfShopPhone && <p className="text-[10px]">Tel: {pdfShopPhone}</p>}
                         </div>
 
                         <div className="border-t border-dashed border-black my-1"></div>
@@ -3529,9 +3541,8 @@ export default function CustomersPage() {
                             <p className="text-center py-2 text-[10px]">No transactions in period.</p>
                           ) : (
                             pdfLedgerEntries.map((e, idx) => {
-                              const amt = Number(e.amount || 0);
-                              const isDebit = e.type === "sale" || amt < 0;
-                              const val = isDebit ? Math.abs(amt) : amt;
+                              const { isDebit, debitVal, creditVal } = classifyLedgerAmounts(e);
+                              const val = isDebit ? debitVal : creditVal;
                               return (
                                 <div key={e.id || idx} className="border-b border-dotted border-slate-400 pb-1">
                                   <div className="flex justify-between items-start">

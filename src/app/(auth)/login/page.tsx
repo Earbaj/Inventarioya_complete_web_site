@@ -54,7 +54,8 @@ export default function LoginPage() {
     return () => {
       window.removeEventListener("pageshow", checkAuth);
     };
-  }, [router, txt]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,11 +77,22 @@ export default function LoginPage() {
       } else {
         const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
         const redirectParam = params?.get("redirect");
+        const redirectPath = redirectParam?.split("?")[0] || "";
+        const isAuthLoopPath =
+          redirectPath === "/login" ||
+          redirectPath.startsWith("/login/") ||
+          redirectPath === "/register" ||
+          redirectPath.startsWith("/register/") ||
+          redirectPath === "/forgot-password" ||
+          redirectPath.startsWith("/forgot-password/") ||
+          redirectPath === "/reset-password" ||
+          redirectPath.startsWith("/reset-password/");
         const isSafeRedirect =
           Boolean(redirectParam) &&
           redirectParam!.startsWith("/") &&
           !redirectParam!.startsWith("//") &&
-          !redirectParam!.startsWith("/\\");
+          !redirectParam!.startsWith("/\\") &&
+          !isAuthLoopPath;
         const target = isSafeRedirect ? redirectParam! : "/dashboard";
         router.replace(target);
       }

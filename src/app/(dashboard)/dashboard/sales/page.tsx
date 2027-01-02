@@ -14,7 +14,7 @@ import { SalesPagination } from "@/components/sales/SalesPagination";
 import { ReturnsLogTable } from "@/components/sales/ReturnsLogTable";
 import { SalesReportModal } from "@/components/sales/SalesReportModal";
 import { useSalesFilters } from "@/hooks/useSalesFilters";
-import { Receipt, RotateCcw, CheckCircle2, X } from "lucide-react";
+import { Receipt, RotateCcw, CheckCircle2, AlertCircle, X } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 
 /**
@@ -50,6 +50,7 @@ export default function SalesHistoryPage() {
   const [returnsList, setReturnsList] = useState<ReturnRecord[]>([]);
   const [loadingReturns, setLoadingReturns] = useState(false);
   const [returnSuccessMsg, setReturnSuccessMsg] = useState<string | null>(null);
+  const [salesError, setSalesError] = useState<string | null>(null);
   const [returnsSearchQuery, setReturnsSearchQuery] = useState("");
   const salesAbortRef = useRef<AbortController | null>(null);
   const salesSeqRef = useRef(0);
@@ -75,6 +76,10 @@ export default function SalesHistoryPage() {
     } catch (err: any) {
       if (err?.code === "ERR_CANCELED" || err?.name === "CanceledError") return;
       console.error("Failed to load returns history", err);
+      setSalesError(
+        err?.message ||
+          txt("রিটার্ন তালিকা লোড করতে ব্যর্থ হয়েছে।", "Failed to load returns history.")
+      );
     } finally {
       if (reqSeq === returnsSeqRef.current) {
         setLoadingReturns(false);
@@ -123,12 +128,19 @@ export default function SalesHistoryPage() {
     const reqSeq = ++salesSeqRef.current;
 
     setLoading(true);
+    setSalesError(null);
     try {
       const isCustom = branch && branch !== "ALL" && branch !== "br_001" && branch !== "main";
+      // Normalize RETURNED filter: omit server status filter so partially returned invoices
+      // (whose payment status may remain PAID/PARTIAL/DUE) are included for client filtering.
+      const serverStatus =
+        statusFilter !== "ALL" && statusFilter !== "RETURNED"
+          ? statusFilter
+          : undefined;
       const res = await SalesService.getSales({
         page,
         limit,
-        status: statusFilter !== "ALL" ? statusFilter : undefined,
+        status: serverStatus,
         search: searchQuery.trim() || undefined,
         branchId: isCustom ? branch : undefined,
         signal: controller.signal,
@@ -148,6 +160,10 @@ export default function SalesHistoryPage() {
     } catch (err: any) {
       if (err?.code === "ERR_CANCELED" || err?.name === "CanceledError") return;
       console.error("Failed to load sales", err);
+      setSalesError(
+        err?.message ||
+          txt("বিক্রয় তথ্য লোড করতে ব্যর্থ হয়েছে।", "Failed to load sales records.")
+      );
     } finally {
       if (reqSeq === salesSeqRef.current) {
         setLoading(false);
@@ -175,7 +191,9 @@ export default function SalesHistoryPage() {
     const onBranchChanged = (e: any) => {
       const newBranch = e?.detail?.branchId || "ALL";
       setBranchFilter(newBranch);
+      setCurrentPage(1);
       loadSales(1, 100, newBranch);
+      loadReturns();
     };
     window.addEventListener("branchChanged", onBranchChanged);
     return () => {
@@ -206,6 +224,12 @@ export default function SalesHistoryPage() {
   }, [filteredInvoices, currentPage, pageSize]);
 
   const computedTotalPages = Math.max(1, Math.ceil(filteredInvoices.length / pageSize));
+
+  useEffect(() => {
+    if (currentPage > computedTotalPages) {
+      setCurrentPage(computedTotalPages);
+    }
+  }, [currentPage, computedTotalPages]);
 
   // CSV এক্সপোর্ট
   const handleExportCsv = () => {
@@ -261,6 +285,22 @@ export default function SalesHistoryPage() {
       />
 
       <main className="p-4 sm:p-6 space-y-6 max-w-7xl">
+        {/* এরর ব্যানার */}
+        {salesError && (
+          <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-medium flex items-center justify-between gap-2 shadow-lg">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+              <span>{salesError}</span>
+            </div>
+            <button
+              onClick={() => setSalesError(null)}
+              className="text-rose-400/80 hover:text-rose-300 p-0.5 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* রিটার্ন সফল বার্তা ব্যানার */}
         {returnSuccessMsg && (
           <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-medium flex items-center justify-between gap-2 shadow-lg">
@@ -391,9 +431,11 @@ export default function SalesHistoryPage() {
         <ReturnProcessModal
           isOpen={Boolean(returnModalInvoice)}
           invoice={returnModalInvoice}
+          priorReturns={returnsList}
           onClose={() => setReturnModalInvoice(null)}
           onSuccess={(record) => {
-            setReturnModalInvoice(null);
+            // Keep modal open so the user can view the completedReturn summary screen;
+            // refresh background lists and show the top confirmation banner.
             const refundAmt = record?.totalRefund ?? record?.totalRefundAmount ?? 0;
             const formattedRefund = formatCurrency(refundAmt);
             setReturnSuccessMsg(

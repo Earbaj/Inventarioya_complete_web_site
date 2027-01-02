@@ -15,9 +15,17 @@ export function useDashboardData() {
   const [recentSales, setRecentSales] = useState<Invoice[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [chartTimeframe, setChartTimeframe] = useState<"weekly" | "monthly">("weekly");
   const abortControllerRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef(0);
+
+  const toLocalDateKey = (date: Date): string => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  };
 
   const loadData = async (activeBranch?: string) => {
     abortControllerRef.current?.abort();
@@ -25,6 +33,7 @@ export function useDashboardData() {
     abortControllerRef.current = controller;
     const reqSeq = ++requestSeqRef.current;
     setLoading(true);
+    setError(null);
 
     try {
       const branchToFilter =
@@ -42,17 +51,18 @@ export function useDashboardData() {
 
       setStats(statsData);
       const salesList = Array.isArray(salesData) ? salesData : salesData?.data || [];
-      setAllSales(salesList);
 
       const filtered =
         branchToFilter && branchToFilter !== "ALL"
           ? salesList.filter((s: Invoice) => !s.branchId || s.branchId === branchToFilter)
           : salesList;
 
+      setAllSales(filtered);
       setRecentSales(filtered.slice(0, 7));
     } catch (err: any) {
       if (err?.code === "ERR_CANCELED" || err?.name === "CanceledError") return;
       console.error("❌ [Dashboard Page Failed to load data]:", err);
+      setError(err?.message || "Failed to load dashboard analytics.");
     } finally {
       if (reqSeq === requestSeqRef.current) {
         setLoading(false);
@@ -118,9 +128,9 @@ export function useDashboardData() {
 
     const now = new Date();
     for (let i = daysCount - 1; i >= 0; i--) {
-      const d = new Date();
+      const d = new Date(now);
       d.setDate(now.getDate() - i);
-      const dateStr = d.toISOString().split("T")[0];
+      const dateStr = toLocalDateKey(d);
       const dayOfWeek = d.getDay();
 
       const label = isWeekly
@@ -138,7 +148,10 @@ export function useDashboardData() {
     }
 
     allSales.forEach((sale) => {
-      const saleDateStr = (sale.createdAt || sale.date || "").split("T")[0];
+      const rawDate = sale.createdAt || sale.date || "";
+      const parsed = rawDate ? new Date(rawDate) : null;
+      const saleDateStr =
+        parsed && !isNaN(parsed.getTime()) ? toLocalDateKey(parsed) : rawDate.split("T")[0];
       const targetDay = days.find((d) => d.fullDate === saleDateStr);
       if (targetDay) {
         targetDay.amount = toMoney(targetDay.amount + toMoney(sale.grandTotal));
@@ -217,6 +230,7 @@ export function useDashboardData() {
 
   return {
     loading,
+    error,
     totalSales,
     totalPaid,
     totalDue,

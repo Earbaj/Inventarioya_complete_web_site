@@ -98,7 +98,7 @@ export function InventoryMetricsCards({
           </div>
         </div>
         <p className="text-2xl font-black text-emerald-400 mt-2 font-mono">
-          {activeCategoriesCount || 3}
+          {activeCategoriesCount}
         </p>
         <p className="text-[10px] text-slate-500 mt-1">
           {txt("পণ্য শ্রেণি বিভাগ", "Classification groups")}

@@ -10,10 +10,15 @@ export interface CsvImportModalProps {
   selectedFile: File | null;
   setSelectedFile: (file: File | null) => void;
   importStatus: string;
+  importIsError?: boolean;
+  setImportStatus?: (msg: string) => void;
+  setImportIsError?: (flag: boolean) => void;
   canViewBuyPrice: boolean;
   isSubmitting?: boolean;
   onImportCsv: (e: React.FormEvent) => void;
 }
+
+const MAX_CSV_BYTES = 5 * 1024 * 1024; // 5MB
 
 /**
  * বাল্ক CSV ইনভেন্টরি ইমপোর্ট মোডাল (Bulk CSV Inventory Import Modal)
@@ -25,6 +30,9 @@ export function CsvImportModal({
   selectedFile,
   setSelectedFile,
   importStatus,
+  importIsError = false,
+  setImportStatus,
+  setImportIsError,
   canViewBuyPrice,
   isSubmitting = false,
   onImportCsv,
@@ -44,8 +52,10 @@ export function CsvImportModal({
             </h3>
           </div>
           <button
+            type="button"
+            disabled={isSubmitting}
             onClick={onClose}
-            className="text-slate-400 hover:text-white cursor-pointer"
+            className="text-slate-400 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -67,7 +77,25 @@ export function CsvImportModal({
             <input
               type="file"
               accept=".csv"
-              onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+              disabled={isSubmitting}
+              onChange={(e) => {
+                const file = e.target.files?.[0] || null;
+                if (file && file.size > MAX_CSV_BYTES) {
+                  setSelectedFile(null);
+                  setImportIsError?.(true);
+                  setImportStatus?.(
+                    txt(
+                      "ফাইলের সাইজ ৫ মেগাবাইটের বেশি হতে পারবে না।",
+                      "CSV file size must not exceed 5MB."
+                    )
+                  );
+                  e.target.value = "";
+                  return;
+                }
+                setImportIsError?.(false);
+                setImportStatus?.("");
+                setSelectedFile(file);
+              }}
               className="hidden"
               id="csv-file-input"
             />
@@ -85,7 +113,13 @@ export function CsvImportModal({
           </div>
 
           {importStatus && (
-            <p className="text-xs text-emerald-400 text-center font-medium">{importStatus}</p>
+            <p
+              className={`text-xs text-center font-medium ${
+                importIsError ? "text-rose-400" : "text-emerald-400"
+              }`}
+            >
+              {importStatus}
+            </p>
           )}
 
           <div className="flex justify-end gap-2">

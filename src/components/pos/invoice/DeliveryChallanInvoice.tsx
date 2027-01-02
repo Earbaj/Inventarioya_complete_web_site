@@ -53,10 +53,12 @@ export function DeliveryChallanInvoice({
   shopPhone,
   logoUrl,
 }: DeliveryChallanInvoiceProps) {
-  const totalQuantity = (activeInv.items || []).reduce(
-    (acc, it) => acc + Number(it.quantity || 0),
-    0
-  );
+  const totalQuantity =
+    Math.round(
+      ((activeInv.items || []).reduce((acc, it) => acc + Number(it.quantity || 0), 0) +
+        Number.EPSILON) *
+        1000
+    ) / 1000;
 
   const invoiceNumber =
     activeInv.invoiceNumber || activeInv.invoiceNo || (activeInv as any).id || "N/A";
@@ -85,7 +87,7 @@ export function DeliveryChallanInvoice({
             </div>
           )}
           <h1 className="text-2xl font-bold tracking-tight text-slate-950 uppercase">
-            {shopName || "JTT Bright Electric & Accessories"}
+            {shopName || "Inventarioya Store"}
           </h1>
           {shopAddress && (
             <p className="text-sm text-slate-700 mt-1 font-normal">

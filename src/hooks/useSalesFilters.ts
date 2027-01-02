@@ -80,17 +80,23 @@ export function useSalesFilters({
       let matchesDate = true;
       if (dateFilter !== "ALL") {
         const itemDate = new Date(inv.createdAt || inv.date || "");
-        const now = new Date();
-        if (dateFilter === "TODAY") {
-          matchesDate = itemDate.toDateString() === now.toDateString();
-        } else if (dateFilter === "LAST_7_DAYS") {
-          const sevenDaysAgo = new Date();
-          sevenDaysAgo.setDate(now.getDate() - 7);
-          matchesDate = itemDate >= sevenDaysAgo;
-        } else if (dateFilter === "LAST_30_DAYS") {
-          const thirtyDaysAgo = new Date();
-          thirtyDaysAgo.setDate(now.getDate() - 30);
-          matchesDate = itemDate >= thirtyDaysAgo;
+        if (isNaN(itemDate.getTime())) {
+          matchesDate = false;
+        } else {
+          const now = new Date();
+          if (dateFilter === "TODAY") {
+            matchesDate = itemDate.toDateString() === now.toDateString();
+          } else if (dateFilter === "LAST_7_DAYS") {
+            const sevenDaysAgo = new Date(now);
+            sevenDaysAgo.setDate(now.getDate() - 7);
+            sevenDaysAgo.setHours(0, 0, 0, 0);
+            matchesDate = itemDate >= sevenDaysAgo;
+          } else if (dateFilter === "LAST_30_DAYS") {
+            const thirtyDaysAgo = new Date(now);
+            thirtyDaysAgo.setDate(now.getDate() - 30);
+            thirtyDaysAgo.setHours(0, 0, 0, 0);
+            matchesDate = itemDate >= thirtyDaysAgo;
+          }
         }
       }
 

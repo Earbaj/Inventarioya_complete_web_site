@@ -16,7 +16,9 @@ export interface PosCheckoutSectionProps {
   discountAmount: number;
   grandTotal: number;
   paidAmount: number;
-  setPaidAmount: (p: number) => void;
+  setPaidAmount: (p: number, manual?: boolean) => void;
+  onSetFullPaid?: () => void;
+  onSetDuePaid?: () => void;
   dueAmount: number;
   changeAmount: number;
   selectedCustomer: Customer | null;
@@ -39,6 +41,8 @@ export function PosCheckoutSection({
   grandTotal,
   paidAmount,
   setPaidAmount,
+  onSetFullPaid,
+  onSetDuePaid,
   dueAmount,
   changeAmount,
   selectedCustomer,
@@ -81,11 +85,18 @@ export function PosCheckoutSection({
               }
               onClick={() => {
                 if (item.id === "DUE" && isWalkIn) return;
-                setPaymentMethod(item.id);
                 if (item.id === "DUE") {
-                  setPaidAmount(0);
-                } else if (paidAmount === 0) {
-                  setPaidAmount(grandTotal);
+                  if (onSetDuePaid) onSetDuePaid();
+                  else {
+                    setPaymentMethod("DUE");
+                    setPaidAmount(0, false);
+                  }
+                } else {
+                  setPaymentMethod(item.id);
+                  if (paymentMethod === "DUE" && paidAmount === 0) {
+                    if (onSetFullPaid) onSetFullPaid();
+                    else setPaidAmount(grandTotal, false);
+                  }
                 }
               }}
               className={`py-1 rounded-md text-[10px] font-bold border transition-all text-center ${
@@ -166,8 +177,12 @@ export function PosCheckoutSection({
               type="button"
               disabled={isCheckingOut}
               onClick={() => {
-                setPaidAmount(grandTotal);
-                if (paymentMethod === "DUE") setPaymentMethod("CASH");
+                if (onSetFullPaid) {
+                  onSetFullPaid();
+                } else {
+                  setPaidAmount(grandTotal, false);
+                  if (paymentMethod === "DUE") setPaymentMethod("CASH");
+                }
               }}
               className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 disabled:opacity-50 transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
@@ -186,8 +201,12 @@ export function PosCheckoutSection({
               }
               onClick={() => {
                 if (isWalkIn) return;
-                setPaidAmount(0);
-                setPaymentMethod("DUE");
+                if (onSetDuePaid) {
+                  onSetDuePaid();
+                } else {
+                  setPaidAmount(0, false);
+                  setPaymentMethod("DUE");
+                }
               }}
               className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
             >
@@ -205,9 +224,9 @@ export function PosCheckoutSection({
               const raw = e.target.value;
               const val = raw === "" ? 0 : parseFloat(raw);
               const safeVal = isNaN(val) ? 0 : toMoney(Math.max(0, val));
-              setPaidAmount(safeVal);
+              setPaidAmount(safeVal, true);
               if (!isWalkIn) {
-                if (safeVal === 0) {
+                if (safeVal === 0 && grandTotal > 0) {
                   setPaymentMethod("DUE");
                 } else if (paymentMethod === "DUE") {
                   setPaymentMethod("CASH");
@@ -216,7 +235,7 @@ export function PosCheckoutSection({
             }}
             onBlur={() => {
               if (isWalkIn && toMoney(paidAmount) < toMoney(grandTotal)) {
-                setPaidAmount(grandTotal);
+                setPaidAmount(grandTotal, false);
               }
             }}
             className="w-24 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-right text-xs text-white font-mono font-bold focus:outline-none focus:border-indigo-500 disabled:opacity-50"

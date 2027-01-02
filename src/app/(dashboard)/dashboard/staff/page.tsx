@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
-import { StaffService, BranchesService } from "@/lib/api/client";
+import { AuthService, StaffService, BranchesService } from "@/lib/api/client";
 import { StaffMember, Branch } from "@/types";
 import {
   Users,
@@ -30,6 +30,7 @@ export default function StaffPage() {
   const [staffList, setStaffList] = useState<StaffMember[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
   const allAvailablePermissions = [
     {
@@ -80,6 +81,8 @@ export default function StaffPage() {
   });
 
   useEffect(() => {
+    const me = AuthService.getCurrentUser();
+    setCurrentUserId(me?.id || me?.uid || null);
     async function loadData() {
       setIsLoading(true);
       try {
@@ -301,13 +304,19 @@ export default function StaffPage() {
                         })()}
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        <button
-                          onClick={() => handleDeleteStaff(member.id)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors"
-                          title={txt("কর্মী মুছে ফেলুন", "Delete staff")}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {currentUserId && member.id === currentUserId ? (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 font-semibold">
+                            {txt("আপনি", "You")}
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => handleDeleteStaff(member.id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors"
+                            title={txt("কর্মী মুছে ফেলুন", "Delete staff")}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -511,12 +520,11 @@ export default function StaffPage() {
               {/* Phone & Role */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-300 font-medium mb-1">{txt("ফোন নম্বর *", "Phone Number *")}</label>
+                  <label className="block text-slate-300 font-medium mb-1">{txt("ফোন নম্বর (ঐচ্ছিক)", "Phone Number (Optional)")}</label>
                   <div className="relative">
                     <Phone className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="tel"
-                      required
                       value={newStaff.phone}
                       onChange={(e) => setNewStaff({ ...newStaff, phone: e.target.value })}
                       placeholder="+880 1711-..."
@@ -535,7 +543,6 @@ export default function StaffPage() {
                   >
                     <option value="manager">{txt("ম্যানেজার (Manager)", "Manager")}</option>
                     <option value="admin">{txt("অ্যাডমিন (Admin)", "Admin")}</option>
-                    <option value="cashier">{txt("ক্যাশিয়ার (Cashier)", "Cashier")}</option>
                   </select>
                 </div>
               </div>

@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { BranchesService } from "@/lib/api/client";
 import { Branch } from "@/types";
-import { Building2, Plus, Phone, MapPin, CheckCircle2, X } from "lucide-react";
+import { Building2, Plus, Phone, MapPin, CheckCircle2, X, AlertCircle } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { ShimmerGridCards } from "@/components/ui/ShimmerSkeleton";
 
@@ -13,6 +13,7 @@ export default function BranchesPage() {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
   const [newBranch, setNewBranch] = useState<Partial<Branch>>({
     name: "",
     address: "",
@@ -31,10 +32,9 @@ export default function BranchesPage() {
         if (!hasMain) {
           const defaultMain: Branch = {
             id: "br_001",
-            name: txt("মেইন ফ্ল্যাগশিপ (ধানমন্ডি)", "Main Flagship Branch"),
-            address: "Road 27, Dhanmondi, Dhaka",
-            phone: "+880 2-9112233",
-            managerName: "Rahim Uddin",
+            name: txt("প্রধান শাখা (মেইন)", "Main Branch"),
+            address: "",
+            phone: "",
             isMainBranch: true,
           };
           list = [defaultMain, ...list];
@@ -53,6 +53,7 @@ export default function BranchesPage() {
     e.preventDefault();
     if (isSubmittingRef.current) return;
     isSubmittingRef.current = true;
+    setErrorMessage("");
     try {
       const created = await BranchesService.createBranch(newBranch);
       setBranches((prev) => [...prev, created]);
@@ -67,8 +68,9 @@ export default function BranchesPage() {
           })
         );
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setErrorMessage(err?.message || txt("শাখা তৈরি করা যায়নি।", "Failed to create branch."));
     } finally {
       isSubmittingRef.current = false;
     }
@@ -79,6 +81,13 @@ export default function BranchesPage() {
       <DashboardHeader title={txt("আউটলেট ও শাখা ব্যবস্থাপনা", "Store Outlets & Branch Management")} />
 
       <main className="p-4 sm:p-6 space-y-6 max-w-7xl">
+        {errorMessage && (
+          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+        )}
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-white">{txt("আপনার শপ ও আউটলেটসমূহ", "Your Physical Outlets")}</h3>
@@ -119,14 +128,18 @@ export default function BranchesPage() {
                   </div>
                   <h4 className="text-sm font-bold text-white mb-1">{br.name}</h4>
                   <div className="space-y-1.5 text-xs text-slate-400 mt-3">
-                    <p className="flex items-center gap-2">
-                      <MapPin className="w-3.5 h-3.5 text-slate-500" />
-                      <span>{br.address}</span>
-                    </p>
-                    <p className="flex items-center gap-2">
-                      <Phone className="w-3.5 h-3.5 text-slate-500" />
-                      <span>{br.phone}</span>
-                    </p>
+                    {br.address && (
+                      <p className="flex items-center gap-2">
+                        <MapPin className="w-3.5 h-3.5 text-slate-500" />
+                        <span>{br.address}</span>
+                      </p>
+                    )}
+                    {br.phone && (
+                      <p className="flex items-center gap-2">
+                        <Phone className="w-3.5 h-3.5 text-slate-500" />
+                        <span>{br.phone}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
 

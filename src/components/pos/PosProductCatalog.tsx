@@ -54,10 +54,10 @@ export function PosProductCatalog({
       if (!q) return matchCat;
 
       const matchSearch =
-        p.name.toLowerCase().includes(q) ||
+        (p.name || "").toLowerCase().includes(q) ||
         (p.sku && p.sku.toLowerCase().includes(q)) ||
-        ((p as any).code && (p as any).code.toLowerCase().includes(q)) ||
-        (p.barcode && p.barcode.includes(q)) ||
+        ((p as any).code && String((p as any).code).toLowerCase().includes(q)) ||
+        (p.barcode && p.barcode.toLowerCase().includes(q)) ||
         productCatName.includes(q);
 
       return matchCat && matchSearch;
@@ -144,7 +144,15 @@ export function PosProductCatalog({
               return (
                 <div
                   key={product.id}
+                  role="button"
+                  tabIndex={isOutOfStock ? -1 : 0}
                   onClick={() => onAddToCart(product)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onAddToCart(product);
+                    }
+                  }}
                   className={`p-3 rounded-xl border transition-all flex flex-col justify-between group relative ${
                     isOutOfStock
                       ? "bg-slate-900/40 border-slate-800/60 opacity-60 cursor-not-allowed select-none"

@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Boxes, Store, User, Mail, Phone, Lock, ArrowRight, AlertCircle, Globe, Sun, Moon } from "lucide-react";
+import { Boxes, Store, User, Mail, Phone, Lock, ArrowRight, AlertCircle, Globe, Sun, Moon, Eye, EyeOff } from "lucide-react";
 import { AuthService } from "@/lib/api/client";
 import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -22,6 +22,7 @@ export default function RegisterPage() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
 
   useEffect(() => {
@@ -53,12 +54,20 @@ export default function RegisterPage() {
     setError("");
 
     try {
-      await AuthService.register(formData);
+      await AuthService.register({
+        name: formData.name.trim(),
+        shopName: formData.shopName.trim(),
+        email: formData.email.trim().toLowerCase(),
+        phone: formData.phone.trim(),
+        password: formData.password,
+      });
       router.replace("/dashboard");
     } catch (err: any) {
       setError(
         err?.response?.data?.message ||
-        txt("নিবন্ধন ব্যর্থ হয়েছে। অনুগ্রহ করে ইনপুট যাচাই করুন।", "Registration failed. Please check inputs.")
+          err?.response?.data?.error ||
+          err?.message ||
+          txt("নিবন্ধন ব্যর্থ হয়েছে। অনুগ্রহ করে ইনপুট যাচাই করুন।", "Registration failed. Please check inputs.")
       );
     } finally {
       setLoading(false);
@@ -205,13 +214,23 @@ export default function RegisterPage() {
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
-                  type="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
+                  minLength={6}
                   required
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                   placeholder={txt("কমপক্ষে ৬টি অক্ষর", "At least 6 characters")}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700/80 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-colors"
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700/80 rounded-xl pl-9 pr-10 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-colors"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
 

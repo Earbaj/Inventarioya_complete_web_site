@@ -42,13 +42,13 @@ export default function SuperAdminOverviewPage() {
     loadStats();
   }, []);
 
-  const totalShops = stats?.totalRegisteredShops ?? stats?.totalShops ?? 5;
-  const freeShops = stats?.freeTierShopsCount ?? 4;
-  const premiumShops = stats?.premiumTierShopsCount ?? stats?.activeSubscriptions ?? 1;
+  const totalShops = stats?.totalRegisteredShops ?? stats?.totalShops ?? 0;
+  const freeShops = stats?.freeTierShopsCount ?? 0;
+  const premiumShops = stats?.premiumTierShopsCount ?? stats?.activeSubscriptions ?? 0;
   const pendingQueue = stats?.pendingPaymentRequestsCount ?? stats?.pendingVerifications ?? 0;
-  const subRevenue = Number(stats?.totalSubscriptionRevenue ?? stats?.totalPlatformRevenue ?? 1000);
-  const totalItems = stats?.platformTotalItems ?? 14;
-  const totalSales = stats?.platformTotalSales ?? 27;
+  const subRevenue = Number(stats?.totalSubscriptionRevenue ?? stats?.totalPlatformRevenue ?? 0);
+  const totalItems = stats?.platformTotalItems ?? 0;
+  const totalSales = stats?.platformTotalSales ?? 0;
   const totalManagers = stats?.totalManagersCount ?? 0;
 
   const conversionRate = totalShops > 0 ? Math.round((premiumShops / totalShops) * 100) : 0;

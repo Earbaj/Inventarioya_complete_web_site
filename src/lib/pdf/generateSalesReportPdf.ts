@@ -97,7 +97,7 @@ export async function downloadSalesReportPdf(params: SalesReportPdfParams): Prom
     formatPdfMoney(inv.grandTotal),
     formatPdfMoney(inv.paidAmount),
     Number(inv.dueAmount) > 0 ? formatPdfMoney(inv.dueAmount) : "-",
-    safePdfText(inv.status, "PAID"),
+    safePdfText(inv.status, "-"),
   ]);
 
   autoTable(doc, {

@@ -14,6 +14,7 @@ export default function TrashPage() {
   const [trashItems, setTrashItems] = useState<TrashItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusMessage, setStatusMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
   const [cleanupDays, setCleanupDays] = useState(90);
   const busyItemIdsRef = useRef<Set<string>>(new Set());
   const isBulkBusyRef = useRef(false);
@@ -23,8 +24,9 @@ export default function TrashPage() {
       try {
         const data = await TrashService.getTrash();
         setTrashItems(data);
-      } catch (err) {
+      } catch (err: any) {
         console.error(err);
+        setErrorMessage(err?.message || txt("রিসাইকেল বিন লোড করা যায়নি।", "Failed to load recycle bin."));
       } finally {
         setLoading(false);
       }
@@ -32,16 +34,22 @@ export default function TrashPage() {
     loadTrash();
   }, []);
 
+  const getItemLabel = (item: TrashItem) =>
+    item.name || item.invoiceNumber || `${item.entityType} #${String(item.id || "").slice(-6)}`;
+
   const handleRestore = async (item: TrashItem) => {
     if (busyItemIdsRef.current.has(item.id)) return;
     busyItemIdsRef.current.add(item.id);
+    setErrorMessage("");
+    const label = getItemLabel(item);
     try {
       await TrashService.restoreItem(item.entityType, item.id);
       setTrashItems((prev) => prev.filter((i) => i.id !== item.id));
-      setStatusMessage(txt(`"${item.name}" সফলভাবে পুনরুদ্ধার করা হয়েছে।`, `Restored ${item.name} successfully.`));
+      setStatusMessage(txt(`"${label}" সফলভাবে পুনরুদ্ধার করা হয়েছে।`, `Restored ${label} successfully.`));
       setTimeout(() => setStatusMessage(""), 3000);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setErrorMessage(err?.message || txt(`"${label}" পুনরুদ্ধার করা যায়নি।`, `Failed to restore ${label}.`));
     } finally {
       busyItemIdsRef.current.delete(item.id);
     }
@@ -49,24 +57,27 @@ export default function TrashPage() {
 
   const handlePermanentDelete = async (item: TrashItem) => {
     if (busyItemIdsRef.current.has(item.id)) return;
+    const label = getItemLabel(item);
     if (
       !confirm(
         txt(
-          `আপনি কি নিশ্চিত যে আপনি স্থায়ীভাবে "${item.name}" মুছে ফেলতে চান? এটি আর ফিরিয়ে আনা যাবে না।`,
-          `Are you sure you want to permanently delete "${item.name}"? This action cannot be undone.`
+          `আপনি কি নিশ্চিত যে আপনি স্থায়ীভাবে "${label}" মুছে ফেলতে চান? এটি আর ফিরিয়ে আনা যাবে না।`,
+          `Are you sure you want to permanently delete "${label}"? This action cannot be undone.`
         )
       )
     ) {
       return;
     }
     busyItemIdsRef.current.add(item.id);
+    setErrorMessage("");
     try {
       await TrashService.permanentDelete(item.entityType, item.id);
       setTrashItems((prev) => prev.filter((i) => i.id !== item.id));
-      setStatusMessage(txt(`স্থায়ীভাবে মুছে ফেলা হয়েছে: ${item.name}`, `Permanently deleted ${item.name}.`));
+      setStatusMessage(txt(`স্থায়ীভাবে মুছে ফেলা হয়েছে: ${label}`, `Permanently deleted ${label}.`));
       setTimeout(() => setStatusMessage(""), 3000);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setErrorMessage(err?.message || txt(`"${label}" স্থায়ীভাবে মুছে ফেলা যায়নি।`, `Failed to permanently delete ${label}.`));
     } finally {
       busyItemIdsRef.current.delete(item.id);
     }
@@ -78,13 +89,15 @@ export default function TrashPage() {
       return;
     }
     isBulkBusyRef.current = true;
+    setErrorMessage("");
     try {
       await TrashService.emptyTrash();
       setTrashItems([]);
       setStatusMessage(txt("রিসাইকেল বিন সম্পূর্ণ খালি করা হয়েছে।", "Recycle bin emptied completely."));
       setTimeout(() => setStatusMessage(""), 3000);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setErrorMessage(err?.message || txt("রিসাইকেল বিন খালি করা যায়নি।", "Failed to empty recycle bin."));
     } finally {
       isBulkBusyRef.current = false;
     }
@@ -94,12 +107,14 @@ export default function TrashPage() {
     if (isBulkBusyRef.current) return;
     if (!confirm(txt(`${cleanupDays} দিনের পুরোনো সিস্টেম অডিট লগ মুছে ফেলতে চান?`, `Purge system audit logs older than ${cleanupDays} days?`))) return;
     isBulkBusyRef.current = true;
+    setErrorMessage("");
     try {
       const res = await TrashService.cleanupAuditLogs(cleanupDays);
       setStatusMessage(res.message || txt(`অডিট লগ সফলভাবে মুছে ফেলা হয়েছে।`, `Audit logs older than ${cleanupDays} days cleaned.`));
       setTimeout(() => setStatusMessage(""), 3000);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setErrorMessage(err?.message || txt("অডিট লগ পরিষ্কার করা যায়নি।", "Failed to clean up audit logs."));
     } finally {
       isBulkBusyRef.current = false;
     }
@@ -114,6 +129,13 @@ export default function TrashPage() {
           <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{statusMessage}</span>
+          </div>
+        )}
+
+        {errorMessage && (
+          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{errorMessage}</span>
           </div>
         )}
 
@@ -169,7 +191,7 @@ export default function TrashPage() {
                           {item.entityType}
                         </span>
                       </td>
-                      <td className="py-3 px-4 font-semibold dark:text-white text-slate-900">{item.name}</td>
+                      <td className="py-3 px-4 font-semibold dark:text-white text-slate-900">{getItemLabel(item)}</td>
                       <td className="py-3 px-4 dark:text-slate-400 text-slate-500">{item.details || "-"}</td>
                       <td className="py-3 px-4 dark:text-slate-400 text-slate-500">{formatDate(item.deletedAt)}</td>
                       <td className="py-3 px-4 dark:text-slate-300 text-slate-700">{item.deletedBy || "Admin"}</td>

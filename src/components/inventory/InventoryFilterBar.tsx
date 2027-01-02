@@ -12,6 +12,7 @@ export interface InventoryFilterBarProps {
   setSelectedCat: (cat: string) => void;
   categories: Category[];
   canExportExcel: boolean;
+  canEditProducts?: boolean;
   loading: boolean;
   onOpenImportModal: () => void;
   onExportCsv: () => void;
@@ -31,6 +32,7 @@ export function InventoryFilterBar({
   setSelectedCat,
   categories,
   canExportExcel,
+  canEditProducts = true,
   loading,
   onOpenImportModal,
   onExportCsv,
@@ -83,14 +85,16 @@ export function InventoryFilterBar({
 
       {/* ডান পাশ: অ্যাকশন বাটনসমূহ (Import, Export, New Product, Refresh) */}
       <div className="flex flex-wrap items-center gap-2 shrink-0">
-        <button
-          onClick={onOpenImportModal}
-          className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors border border-slate-700 shadow-sm cursor-pointer"
-          title={txt("বাল্ক CSV ফাইল ইমপোর্ট", "Bulk import items via CSV file")}
-        >
-          <Upload className="w-3.5 h-3.5 text-amber-400" />
-          <span>{txt("CSV ইমপোর্ট", "Import CSV")}</span>
-        </button>
+        {canEditProducts && (
+          <button
+            onClick={onOpenImportModal}
+            className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors border border-slate-700 shadow-sm cursor-pointer"
+            title={txt("বাল্ক CSV ফাইল ইমপোর্ট", "Bulk import items via CSV file")}
+          >
+            <Upload className="w-3.5 h-3.5 text-amber-400" />
+            <span>{txt("CSV ইমপোর্ট", "Import CSV")}</span>
+          </button>
+        )}
 
         {canExportExcel && (
           <button
@@ -103,13 +107,15 @@ export function InventoryFilterBar({
           </button>
         )}
 
-        <button
-          onClick={onOpenAddModal}
-          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{txt("নতুন প্রোডাক্ট", "New Product")}</span>
-        </button>
+        {canEditProducts && (
+          <button
+            onClick={onOpenAddModal}
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{txt("নতুন প্রোডাক্ট", "New Product")}</span>
+          </button>
+        )}
 
         <button
           onClick={onRefresh}

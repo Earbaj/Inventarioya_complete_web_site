@@ -11,7 +11,7 @@ import { PosCustomerSelect } from "@/components/pos/PosCustomerSelect";
 import { PosCartItemList } from "@/components/pos/PosCartItemList";
 import { PosCheckoutSection } from "@/components/pos/PosCheckoutSection";
 import { PosAddCustomerModal } from "@/components/pos/PosAddCustomerModal";
-import { usePosCart } from "@/hooks/usePosCart";
+import { usePosCart, toQty } from "@/hooks/usePosCart";
 import { usePosCustomers } from "@/hooks/usePosCustomers";
 import {
   ShoppingCart,
@@ -64,6 +64,8 @@ export default function PosTerminalPage() {
     newCustomerForm,
     setNewCustomerForm,
     isCreatingCustomer,
+    customerFormError,
+    setCustomerFormError,
     handleCreateCustomer,
     customerName,
     setCustomerName,
@@ -86,6 +88,8 @@ export default function PosTerminalPage() {
     setPaymentMethod,
     paidAmount,
     setPaidAmount,
+    setFullPaid,
+    setDuePaid,
     dueAmount,
     changeAmount,
     clientSaleId,
@@ -108,26 +112,48 @@ export default function PosTerminalPage() {
     }
   }, [stockWarning]);
 
-  // প্রাথমিক পণ্য, ক্যাটাগরি ও কাস্টমার লোড + সাইলেন্ট হেলথ ওয়েকআপ
+  // প্রাথমিক পণ্য, ক্যাটাগরি ও কাস্টমার লোড + ব্রাঞ্চ পরিবর্তন লিসেনার + সাইলেন্ট হেলথ ওয়েকআপ
   useEffect(() => {
     setCurrentUser(AuthService.getCurrentUser());
     SystemService.pingHealth();
 
+    let active = true;
     async function loadData() {
+      setLoading(true);
       try {
         const [prods, cats] = await Promise.all([
           InventoryService.getProducts(),
           InventoryService.getCategories(),
         ]);
-        setProducts(prods);
-        setCategories(cats);
-      } catch (err) {
+        if (!active) return;
+        setProducts(Array.isArray(prods) ? prods : []);
+        setCategories(Array.isArray(cats) ? cats : []);
+      } catch (err: any) {
+        if (!active) return;
         console.error("Failed to load POS data", err);
+        setStockWarning(
+          err?.message ||
+            txt("পণ্য তালিকা লোড করতে ব্যর্থ হয়েছে।", "Failed to load products catalog.")
+        );
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
     loadData();
+
+    const onBranchChanged = () => {
+      clearCart();
+      setSelectedCustomer(null);
+      setCustomerName("Walk-in Customer");
+      setCustomerPhone("");
+      loadData();
+    };
+    window.addEventListener("branchChanged", onBranchChanged);
+    return () => {
+      active = false;
+      window.removeEventListener("branchChanged", onBranchChanged);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // বিক্রয় সম্পন্ন (Checkout) হ্যান্ডলার
@@ -181,7 +207,7 @@ export default function PosTerminalPage() {
         items: cart.map((item) => ({
           itemId: item.id,
           name: item.name,
-          quantity: toMoney(item.cartQuantity),
+          quantity: toQty(item.cartQuantity),
           unitPrice: toMoney(item.sellingPrice),
         })),
         subtotal: toMoney(subtotal),
@@ -190,7 +216,12 @@ export default function PosTerminalPage() {
         grandTotal: safeGrandTotal,
         paidAmount: safePaid,
         dueAmount: safeDue,
-        paymentMethod: !isWalkIn && safeDue === safeGrandTotal ? "DUE" : paymentMethod === "DUE" && isWalkIn ? "CASH" : paymentMethod,
+        paymentMethod:
+          !isWalkIn && safeGrandTotal > 0 && safeDue === safeGrandTotal
+            ? "DUE"
+            : paymentMethod === "DUE" && (isWalkIn || safeGrandTotal === 0)
+            ? "CASH"
+            : paymentMethod,
         cashierName: extractPersonName(activeUser),
       };
 
@@ -202,7 +233,7 @@ export default function PosTerminalPage() {
         prevProds.map((prod) => {
           const soldItem = cart.find((item) => item.id === prod.id);
           if (soldItem) {
-            const newStock = Math.max(0, toMoney(prod.stockQuantity - soldItem.cartQuantity));
+            const newStock = Math.max(0, toQty(prod.stockQuantity - soldItem.cartQuantity));
             return {
               ...prod,
               stockQuantity: newStock,
@@ -317,7 +348,7 @@ export default function PosTerminalPage() {
               <h3 className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
                 <span>{txt("বিলিং কার্ট", "Register Cart")}</span>
                 <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                  {cart.reduce((s, i) => s + i.cartQuantity, 0)} {txt("পণ্য", "items")}
+                  {toQty(cart.reduce((s, i) => s + toQty(i.cartQuantity), 0))} {txt("পণ্য", "items")}
                 </span>
               </h3>
             </div>
@@ -359,7 +390,10 @@ export default function PosTerminalPage() {
             isLoadingMoreCustomers={isLoadingMoreCustomers}
             onSelectCustomer={handleSelectCustomer}
             onLoadMoreCustomers={loadMoreCustomers}
-            onOpenAddCustomerModal={() => setShowAddCustomerModal(true)}
+            onOpenAddCustomerModal={() => {
+              setCustomerFormError(null);
+              setShowAddCustomerModal(true);
+            }}
           />
 
           {/* কার্ট আইটেম তালিকা */}
@@ -388,6 +422,8 @@ export default function PosTerminalPage() {
             grandTotal={grandTotal}
             paidAmount={paidAmount}
             setPaidAmount={setPaidAmount}
+            onSetFullPaid={setFullPaid}
+            onSetDuePaid={setDuePaid}
             dueAmount={dueAmount}
             changeAmount={changeAmount}
             selectedCustomer={selectedCustomer}
@@ -407,7 +443,7 @@ export default function PosTerminalPage() {
           >
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center font-bold text-xs">
-                {cart.reduce((s, i) => s + i.cartQuantity, 0)}
+                {toQty(cart.reduce((s, i) => s + toQty(i.cartQuantity), 0))}
               </div>
               <div className="text-left">
                 <p className="text-xs font-semibold leading-tight">
@@ -437,10 +473,16 @@ export default function PosTerminalPage() {
       {/* নতুন কাস্টমার দ্রুত যোগ মোডাল */}
       <PosAddCustomerModal
         isOpen={showAddCustomerModal}
-        onClose={() => setShowAddCustomerModal(false)}
+        onClose={() => {
+          if (isCreatingCustomer) return;
+          setShowAddCustomerModal(false);
+          setCustomerFormError(null);
+          setNewCustomerForm({ name: "", phone: "", address: "", openingBalance: 0 });
+        }}
         newCustomerForm={newCustomerForm}
         setNewCustomerForm={setNewCustomerForm}
         isCreatingCustomer={isCreatingCustomer}
+        errorMessage={customerFormError}
         onCreateCustomer={handleCreateCustomer}
       />
     </div>

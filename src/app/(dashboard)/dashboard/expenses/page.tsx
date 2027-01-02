@@ -5,7 +5,7 @@ import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { ExpensesService } from "@/lib/api/client";
 import { Expense } from "@/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import { Wallet, Plus, Trash2, Calendar, Tag, X, DollarSign } from "lucide-react";
+import { Wallet, Plus, Trash2, Calendar, Tag, X, DollarSign, AlertCircle } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { ShimmerTableRows, ShimmerCard } from "@/components/ui/ShimmerSkeleton";
 
@@ -14,6 +14,7 @@ export default function ExpensesPage() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
   const [newExp, setNewExp] = useState<Partial<Expense>>({
     title: "",
     category: "Rent",
@@ -44,9 +45,17 @@ export default function ExpensesPage() {
   const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmittingRef.current) return;
+    if (!newExp.amount || Number(newExp.amount) < 0.01) {
+      setErrorMessage(txt("খরচের পরিমাণ কমপক্ষে ৳০.০১ হতে হবে।", "Expense amount must be at least 0.01."));
+      return;
+    }
     isSubmittingRef.current = true;
+    setErrorMessage("");
     try {
-      const created = await ExpensesService.createExpense(newExp);
+      const created = await ExpensesService.createExpense({
+        ...newExp,
+        amount: Number(newExp.amount),
+      });
       setExpenses((prev) => [created, ...prev]);
       setShowAddModal(false);
       setNewExp({
@@ -56,8 +65,9 @@ export default function ExpensesPage() {
         date: new Date().toISOString().split("T")[0],
         note: "",
       });
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setErrorMessage(err?.message || txt("খরচ সংরক্ষণ করা যায়নি।", "Failed to save expense."));
     } finally {
       isSubmittingRef.current = false;
     }
@@ -67,11 +77,13 @@ export default function ExpensesPage() {
     if (deletingIdsRef.current.has(id)) return;
     if (!confirm(txt("আপনি কি নিশ্চিত যে এই খরচের রেকর্ড মুছে ফেলতে চান?", "Are you sure you want to delete this expense record?"))) return;
     deletingIdsRef.current.add(id);
+    setErrorMessage("");
     try {
       await ExpensesService.deleteExpense(id);
       setExpenses((prev) => prev.filter((e) => e.id !== id));
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setErrorMessage(err?.message || txt("খরচের রেকর্ড মুছে ফেলা যায়নি।", "Failed to delete expense."));
     } finally {
       deletingIdsRef.current.delete(id);
     }
@@ -82,6 +94,13 @@ export default function ExpensesPage() {
       <DashboardHeader title={txt("দোকানের খরচ ও পরিচালনা ব্যয়", "Shop Expenses & Operational Costs")} />
 
       <main className="p-4 sm:p-6 space-y-6 max-w-7xl">
+        {errorMessage && (
+          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+        )}
+
         {/* KPI & Actions */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
           <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 flex items-center gap-4">
@@ -129,7 +148,7 @@ export default function ExpensesPage() {
                 ) : (
                   expenses.map((exp) => (
                     <tr key={exp.id} className="hover:bg-slate-800/40 transition-colors">
-                      <td className="py-3 px-4 text-slate-400">{exp.date}</td>
+                      <td className="py-3 px-4 text-slate-400">{formatDate(exp.date)}</td>
                       <td className="py-3 px-4 font-semibold text-white">{exp.title}</td>
                       <td className="py-3 px-4">
                         <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300">
@@ -205,6 +224,8 @@ export default function ExpensesPage() {
                   <input
                     type="number"
                     required
+                    min="0.01"
+                    step="0.01"
                     value={newExp.amount}
                     onChange={(e) => setNewExp({ ...newExp, amount: Number(e.target.value) })}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"

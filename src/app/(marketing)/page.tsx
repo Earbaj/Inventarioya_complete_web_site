@@ -495,7 +495,7 @@ export default function LandingPage() {
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mb-4">
                 {txt(
-                  "বারকোড স্ক্যানার দিয়ে পলকের মধ্যে পণ্য কার্টে যোগ করুন। নগদ, বিকাশ, নগদ বা বাকিতে ড্রাফট সেল সম্পন্ন করুন।",
+                  "বারকোড স্ক্যানার দিয়ে পলকের মধ্যে পণ্য কার্টে যোগ করুন। ক্যাশ, বিকাশ, নগদ বা বাকিতে ড্রাফট সেল সম্পন্ন করুন।",
                   "Scan barcodes in milliseconds, hold customer carts during rushes, and tender payments via cash, bKash, or store credit."
                 )}
               </p>

@@ -1,38 +1,12 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { sanitizeCsvCell } from "@/lib/domain/csv";
+
+export { toMoney, round2, toQty, formatCurrency } from "@/lib/domain/money";
+export { sanitizeCsvCell } from "@/lib/domain/csv";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
-}
-
-export function toMoney(val: unknown): number {
-  if (val === null || val === undefined) return 0;
-  let num: number;
-  if (typeof val === "number") {
-    num = val;
-  } else if (typeof val === "string") {
-    const cleaned = val.trim().replace(/,/g, "");
-    if (!cleaned) return 0;
-    num = Number(cleaned);
-  } else {
-    num = Number(val);
-  }
-  if (!Number.isFinite(num) || Number.isNaN(num)) return 0;
-  const sign = num < 0 ? -1 : 1;
-  const rounded = (sign * Math.round((Math.abs(num) + Number.EPSILON) * 100)) / 100;
-  return Object.is(rounded, -0) ? 0 : rounded;
-}
-
-export function round2(num: unknown): number {
-  return toMoney(num);
-}
-
-export function formatCurrency(val: unknown, currency: string = "৳"): string {
-  const safeNum = toMoney(val);
-  return `${currency} ${safeNum.toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
 }
 
 export function generateClientSaleId(): string {
@@ -86,22 +60,7 @@ export function downloadCsvFile(data: any[], filename: string) {
   if (!data || !data.length) return;
   const headers = Object.keys(data[0]);
   const rows = data.map((obj) =>
-    headers
-      .map((header) => {
-        let val = obj[header];
-        if (typeof val === "object" && val !== null) val = JSON.stringify(val);
-        let str = String(val ?? "");
-        // Neutralize spreadsheet formula injection while preserving valid negative numbers
-        if (
-          /^[=+@\t\r]/.test(str) ||
-          (/^-[^\d]/.test(str) || str === "-")
-        ) {
-          str = `'${str}`;
-        }
-        str = str.replace(/"/g, '""');
-        return `"${str}"`;
-      })
-      .join(",")
+    headers.map((header) => sanitizeCsvCell(obj[header])).join(",")
   );
 
   const csvContent = [headers.join(","), ...rows].join("\r\n");

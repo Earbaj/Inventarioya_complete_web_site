@@ -74,7 +74,12 @@ export async function downloadCompactInvoicePdf(params: InvoicePdfParams): Promi
     },
   });
 
-  const endY = getLastTableEndY(doc, y + 20) + 6;
+  const pageHeight = doc.internal.pageSize.getHeight();
+  let endY = getLastTableEndY(doc, y + 20) + 6;
+  if (endY + 18 > pageHeight - 16) {
+    doc.addPage();
+    endY = 18;
+  }
   const subtotalVal = Number(invoice.subtotal || invoice.originalSubtotal || 0);
   const discountNum = Number(discountVal ?? invoice.discount ?? 0);
   const grandTotalVal = Number(invoice.grandTotal ?? subtotalVal - discountNum);
@@ -101,7 +106,13 @@ export async function downloadCompactInvoicePdf(params: InvoicePdfParams): Promi
 export async function downloadThermalReceiptPdf(params: InvoicePdfParams): Promise<void> {
   const { invoice, shopName, shopAddress, shopPhone, displayCashier, discountVal } = params;
   const items = invoice.items || [];
-  const estimatedHeight = Math.max(135, 95 + items.length * 7);
+  // Estimate height generously to accommodate wrapped shop addresses and long item descriptions
+  const extraAddressLines = shopAddress ? Math.ceil(shopAddress.length / 32) : 0;
+  const extraItemLines = items.reduce(
+    (sum, it) => sum + Math.max(0, Math.ceil(String(it.name || it.productName || "").length / 22) - 1),
+    0
+  );
+  const estimatedHeight = Math.max(165, 115 + items.length * 8 + (extraAddressLines + extraItemLines) * 4.5);
 
   const { doc, autoTable } = await createPdfTools({
     format: [80, estimatedHeight],
@@ -112,14 +123,16 @@ export async function downloadThermalReceiptPdf(params: InvoicePdfParams): Promi
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
-  doc.text(safePdfText(shopName, "Inventarioya Store").toUpperCase(), 40, y, { align: "center" });
-  y += 4.5;
+  const shopNameLines = doc.splitTextToSize(safePdfText(shopName, "Inventarioya Store").toUpperCase(), 70);
+  doc.text(shopNameLines, 40, y, { align: "center" });
+  y += shopNameLines.length * 4.5;
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
   if (shopAddress) {
-    doc.text(safePdfText(shopAddress), 40, y, { align: "center" });
-    y += 3.5;
+    const addrLines = doc.splitTextToSize(safePdfText(shopAddress), 70);
+    doc.text(addrLines, 40, y, { align: "center" });
+    y += addrLines.length * 3.5;
   }
   if (shopPhone) {
     doc.text(`Tel: ${safePdfText(shopPhone)}`, 40, y, { align: "center" });
@@ -132,14 +145,17 @@ export async function downloadThermalReceiptPdf(params: InvoicePdfParams): Promi
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
-  doc.text(`Invoice: ${invNumber}`, 5, y);
-  y += 3.5;
+  const invLines = doc.splitTextToSize(`Invoice: ${invNumber}`, 70);
+  doc.text(invLines, 5, y);
+  y += invLines.length * 3.5;
   doc.text(`Date: ${formatPdfDate(invoice.createdAt || invoice.date)}`, 5, y);
   y += 3.5;
-  doc.text(`Customer: ${safePdfText(invoice.customerName, "Walk-in")}`, 5, y);
-  y += 3.5;
-  doc.text(`Cashier: ${safePdfText(displayCashier, "Cashier")}`, 5, y);
-  y += 3;
+  const custLines = doc.splitTextToSize(`Customer: ${safePdfText(invoice.customerName, "Walk-in")}`, 70);
+  doc.text(custLines, 5, y);
+  y += custLines.length * 3.5;
+  const cashierLines = doc.splitTextToSize(`Cashier: ${safePdfText(displayCashier, "Cashier")}`, 70);
+  doc.text(cashierLines, 5, y);
+  y += cashierLines.length * 3.5;
 
   autoTable(doc, {
     startY: y,
@@ -165,6 +181,9 @@ export async function downloadThermalReceiptPdf(params: InvoicePdfParams): Promi
   const subtotalVal = Number(invoice.subtotal || invoice.originalSubtotal || 0);
   const discountNum = Number(discountVal ?? invoice.discount ?? 0);
   const grandTotalVal = Number(invoice.grandTotal ?? subtotalVal - discountNum);
+  const paidVal = Number(invoice.paidAmount ?? 0);
+  const dueVal = Number(invoice.dueAmount ?? 0);
+  const payMethod = safePdfText(invoice.paymentMethod, "CASH").toUpperCase();
 
   doc.setFontSize(8);
   doc.text(`Subtotal: ${formatPdfMoney(subtotalVal)}`, 76, endY, { align: "right" });
@@ -174,8 +193,20 @@ export async function downloadThermalReceiptPdf(params: InvoicePdfParams): Promi
   doc.text(`TOTAL: ${formatPdfMoney(grandTotalVal)}`, 76, endY + 9, { align: "right" });
 
   doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.8);
+  doc.text(`Paid (${payMethod}): ${formatPdfMoney(paidVal)}`, 76, endY + 13.5, { align: "right" });
+  let footerY = endY + 19.5;
+  if (dueVal > 0) {
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(190, 18, 60);
+    doc.text(`Due Balance: ${formatPdfMoney(dueVal)}`, 76, endY + 17.5, { align: "right" });
+    doc.setTextColor(15, 23, 42);
+    footerY = endY + 23.5;
+  }
+
+  doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
-  doc.text("*** THANK YOU ***", 40, endY + 16, { align: "center" });
+  doc.text("*** THANK YOU ***", 40, footerY, { align: "center" });
 
   doc.save(`Receipt_${sanitizeFileName(invNumber)}.pdf`);
 }

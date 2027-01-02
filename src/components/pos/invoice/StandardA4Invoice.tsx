@@ -104,7 +104,7 @@ export function StandardA4Invoice({
             </div>
           )}
           <h1 className="text-2xl font-bold tracking-tight text-slate-950 uppercase">
-            {shopName || "JTT Bright Electric & Accessories"}
+            {shopName || "Inventarioya Store"}
           </h1>
           {shopAddress && (
             <p className="text-sm text-slate-700 mt-1 font-normal">
@@ -181,7 +181,7 @@ export function StandardA4Invoice({
                     <td className="py-2.5 px-3 text-left border-r border-slate-300 font-medium">
                       {desc}
                     </td>
-                    <td className="py-2.5 px-3 text-center font-mono">
+                    <td className="py-2.5 px-3 text-center font-mono border-r border-slate-300">
                       {it.quantity}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono border-r border-slate-300">

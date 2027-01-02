@@ -70,7 +70,10 @@ export function safePdfText(value: unknown, fallback: string = "-"): string {
  * Sanitizes filenames before triggering browser download.
  */
 export function sanitizeFileName(name: string): string {
-  return name.replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+  const cleaned = (name || "")
+    .replace(/[^a-zA-Z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return cleaned || "document";
 }
 
 /**

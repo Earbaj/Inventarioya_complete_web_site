@@ -47,18 +47,27 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setMounted(true);
     // Read from localStorage or default to dark
-    const stored = localStorage.getItem(THEME_STORAGE_KEY) as Theme | null;
-    const initial = stored || "dark";
+    let initial: Theme = "dark";
+    try {
+      const stored = localStorage.getItem(THEME_STORAGE_KEY) as Theme | null;
+      if (stored === "dark" || stored === "light" || stored === "system") {
+        initial = stored;
+      }
+    } catch {
+      // Ignore localStorage errors in restricted/private environments
+    }
     setThemeState(initial);
     applyTheme(initial);
 
     // Listen for system theme changes if set to system
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
     const handleSystemChange = () => {
-      const current = localStorage.getItem(THEME_STORAGE_KEY) as Theme | null;
-      if (current === "system") {
-        applyTheme("system");
-      }
+      try {
+        const current = localStorage.getItem(THEME_STORAGE_KEY) as Theme | null;
+        if (current === "system") {
+          applyTheme("system");
+        }
+      } catch {}
     };
 
     mediaQuery.addEventListener("change", handleSystemChange);
@@ -67,7 +76,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setTheme = (newTheme: Theme) => {
     setThemeState(newTheme);
-    localStorage.setItem(THEME_STORAGE_KEY, newTheme);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, newTheme);
+    } catch {}
     applyTheme(newTheme);
   };
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Boxes, Mail, ArrowRight, CheckCircle2, AlertCircle, Globe, Sun, Moon } from "lucide-react";
@@ -19,20 +19,33 @@ export default function ForgotPasswordPage() {
   const [loading, setLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
   const [error, setError] = useState("");
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanEmail = email.trim().toLowerCase();
     setLoading(true);
     setError("");
     try {
-      const res = await AuthService.forgotPassword({ email });
+      const res = await AuthService.forgotPassword({ email: cleanEmail });
       setSuccessMsg(res.message);
-      setTimeout(() => {
-        router.push(`/reset-password?email=${encodeURIComponent(email)}`);
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = setTimeout(() => {
+        router.push(`/reset-password?email=${encodeURIComponent(cleanEmail)}`);
       }, 2000);
     } catch (err: any) {
       setError(
-        err?.message ||
+        err?.response?.data?.message ||
+          err?.response?.data?.error ||
+          err?.message ||
           txt(
             "ওটিপি পাঠানো সম্ভব হয়নি। অনুগ্রহ করে ইমেইল যাচাই করে আবার চেষ্টা করুন।",
             "Failed to send OTP. Please check your email and try again."

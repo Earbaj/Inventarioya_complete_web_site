@@ -36,6 +36,7 @@ export default function AdminShopsPage() {
   // System Health Telemetry States
   const [systemHealth, setSystemHealth] = useState<any>(null);
   const [healthLoading, setHealthLoading] = useState(false);
+  const [healthError, setHealthError] = useState<string | null>(null);
 
   // Shop Export States
   const [exportingShopId, setExportingShopId] = useState<string | null>(null);
@@ -55,11 +56,14 @@ export default function AdminShopsPage() {
   // 1. Fetch live system health metrics (Supabase DB + Render RAM)
   const fetchHealth = async () => {
     setHealthLoading(true);
+    setHealthError(null);
     try {
       const data = await SubscriptionsService.getSystemHealth();
       setSystemHealth(data);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to load health telemetry:", err);
+      setSystemHealth(null);
+      setHealthError(err?.message || txt("সিস্টেম হেলথ তথ্য লোড করা যায়নি।", "Failed to load system health telemetry."));
     } finally {
       setHealthLoading(false);
     }
@@ -265,6 +269,7 @@ export default function AdminShopsPage() {
       <SystemHealthCards
         systemHealth={systemHealth}
         healthLoading={healthLoading}
+        healthError={healthError}
         onRefresh={fetchHealth}
       />
 

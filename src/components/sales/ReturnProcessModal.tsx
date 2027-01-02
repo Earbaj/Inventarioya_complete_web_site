@@ -20,13 +20,22 @@ import {
 interface ReturnProcessModalProps {
   invoice: Invoice;
   isOpen: boolean;
+  priorReturns?: ReturnRecord[];
   onClose: () => void;
   onSuccess: (returnRecord?: ReturnRecord) => void;
+}
+
+function toQtyLocal(value: unknown): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  const rounded = Math.round((num + Number.EPSILON) * 1000) / 1000;
+  return Object.is(rounded, -0) ? 0 : rounded;
 }
 
 export function ReturnProcessModal({
   invoice,
   isOpen,
+  priorReturns = [],
   onClose,
   onSuccess,
 }: ReturnProcessModalProps) {
@@ -57,6 +66,37 @@ export function ReturnProcessModal({
 
   const getItemId = (item: InvoiceItem, index: number): string => {
     return item.itemId || item.productId || (item as any).id || String(index);
+  };
+
+  // Sum already-returned quantities per item from prior return records for this invoice
+  const priorReturnedMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    (priorReturns || []).forEach((ret) => {
+      const sameSale =
+        (ret.saleId && invoice.id && ret.saleId === invoice.id) ||
+        (ret.invoiceNumber &&
+          invoice.invoiceNumber &&
+          ret.invoiceNumber === invoice.invoiceNumber);
+      if (!sameSale) return;
+      (ret.returnedItems || []).forEach((ri) => {
+        if (!ri.itemId) return;
+        map[ri.itemId] = toQtyLocal((map[ri.itemId] || 0) + toQtyLocal(ri.quantity));
+      });
+    });
+    return map;
+  }, [priorReturns, invoice.id, invoice.invoiceNumber]);
+
+  const getAlreadyReturnedQty = (item: InvoiceItem, index: number): number => {
+    const id = getItemId(item, index);
+    const fromLog = priorReturnedMap[id] || 0;
+    const fromItem = toQtyLocal((item as any).returnedQuantity ?? 0);
+    return Math.max(fromLog, fromItem);
+  };
+
+  const getRemainingQty = (item: InvoiceItem, index: number): number => {
+    const bought = toQtyLocal(item.quantity);
+    const returned = getAlreadyReturnedQty(item, index);
+    return Math.max(0, toQtyLocal(bought - returned));
   };
 
   const itemsNetSum = useMemo(() => {
@@ -94,12 +134,12 @@ export function ReturnProcessModal({
 
     (invoice.items || []).forEach((item, idx) => {
       const id = getItemId(item, idx);
-      const returnQty = toMoney(returnQuantities[id] || 0);
+      const returnQty = toQtyLocal(returnQuantities[id] || 0);
       if (returnQty > 0) {
         const effPrice = getEffectiveUnitPrice(item);
         const grossLine = toMoney(effPrice * returnQty);
         gross = toMoney(gross + grossLine);
-        count = toMoney(count + returnQty);
+        count = toQtyLocal(count + returnQty);
         list.push({
           itemId: id,
           name: item.name || item.productName || "Product",
@@ -130,19 +170,22 @@ export function ReturnProcessModal({
   // Handle quantity changes
   const handleQuantityChange = (itemId: string, maxQty: number, valStr: string) => {
     const parsed = valStr === "" ? 0 : parseFloat(valStr);
-    const safeQty = isNaN(parsed) ? 0 : toMoney(Math.min(maxQty, Math.max(0, parsed)));
+    const safeQty = isNaN(parsed) ? 0 : toQtyLocal(Math.min(maxQty, Math.max(0, parsed)));
     setReturnQuantities((prev) => ({
       ...prev,
       [itemId]: safeQty,
     }));
   };
 
-  // Set all items to max quantity
+  // Set all items to max remaining returnable quantity
   const handleSelectAllMax = () => {
     const all: Record<string, number> = {};
-    invoice.items.forEach((item, idx) => {
+    (invoice.items || []).forEach((item, idx) => {
       const id = getItemId(item, idx);
-      all[id] = item.quantity;
+      const remaining = getRemainingQty(item, idx);
+      if (remaining > 0) {
+        all[id] = remaining;
+      }
     });
     setReturnQuantities(all);
   };
@@ -181,7 +224,7 @@ export function ReturnProcessModal({
         refundMethod: isWalkInInvoice && refundMethod === "due_adjust" ? "cash" : refundMethod,
         returnedItems: selectedItemsList.map((item) => ({
           itemId: item.itemId,
-          quantity: toMoney(item.quantity),
+          quantity: toQtyLocal(item.quantity),
         })),
       };
 
@@ -369,8 +412,11 @@ export function ReturnProcessModal({
 
               {/* Itemized Return Table */}
               <div className="border border-slate-800 rounded-xl bg-slate-950/60 divide-y divide-slate-800/80 overflow-hidden">
-                {invoice.items.map((item, idx) => {
+                {(invoice.items || []).map((item, idx) => {
                   const id = getItemId(item, idx);
+                  const alreadyReturned = getAlreadyReturnedQty(item, idx);
+                  const remainingQty = getRemainingQty(item, idx);
+                  const isFullyReturnedItem = remainingQty <= 0;
                   const currentReturnQty = returnQuantities[id] || 0;
                   const effPrice = getEffectiveUnitPrice(item);
                   const lineRefund = toMoney(effPrice * currentReturnQty * discountFactor);
@@ -380,17 +426,33 @@ export function ReturnProcessModal({
                     <div
                       key={id}
                       className={`p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs transition-none ${
-                        isSelected ? "bg-amber-500/10 border-l-2 border-amber-500" : "bg-transparent"
+                        isSelected
+                          ? "bg-amber-500/10 border-l-2 border-amber-500"
+                          : isFullyReturnedItem
+                          ? "bg-slate-900/40 opacity-60"
+                          : "bg-transparent"
                       }`}
                     >
                       <div className="flex-1 min-w-0">
                         <p className="font-bold text-white text-xs sm:text-[13px] leading-snug">
                           {item.name || item.productName || "Product"}
                         </p>
-                        <div className="flex items-center gap-2 text-[11px] text-slate-400 font-mono mt-0.5">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 font-mono mt-0.5">
                           <span>
                             {txt("ক্রয়:", "Bought:")} <strong className="text-slate-200">{item.quantity}</strong>
                           </span>
+                          {alreadyReturned > 0 && (
+                            <>
+                              <span>·</span>
+                              <span className="text-amber-400">
+                                {txt("পূর্বে ফেরত:", "Returned:")} <strong>{alreadyReturned}</strong>
+                              </span>
+                              <span>·</span>
+                              <span className={remainingQty > 0 ? "text-emerald-400" : "text-slate-500"}>
+                                {txt("অবশিষ্ট:", "Left:")} <strong>{remainingQty}</strong>
+                              </span>
+                            </>
+                          )}
                           <span>·</span>
                           <span>
                             {txt("দর:", "Rate:")} <strong className="text-slate-200">{formatCurrency(effPrice)}</strong>
@@ -406,24 +468,24 @@ export function ReturnProcessModal({
                             type="number"
                             step="any"
                             min="0"
-                            max={item.quantity}
-                            disabled={isSubmitting}
+                            max={remainingQty}
+                            disabled={isSubmitting || isFullyReturnedItem}
                             value={currentReturnQty === 0 ? "" : currentReturnQty}
-                            onChange={(e) => handleQuantityChange(id, item.quantity, e.target.value)}
+                            onChange={(e) => handleQuantityChange(id, remainingQty, e.target.value)}
                             placeholder="0"
                             className="w-16 h-8 bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg text-center text-xs font-bold text-white focus:outline-none font-mono disabled:opacity-50"
                           />
                           <button
                             type="button"
-                            disabled={isSubmitting}
+                            disabled={isSubmitting || isFullyReturnedItem}
                             onClick={() =>
                               setReturnQuantities((prev) => ({
                                 ...prev,
-                                [id]: item.quantity,
+                                [id]: remainingQty,
                               }))
                             }
-                            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-amber-300 font-bold transition-colors cursor-pointer disabled:opacity-50"
-                            title={txt("পুরো পরিমাণ নির্বাচন করুন", "Return all")}
+                            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-amber-300 font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            title={txt("অবশিষ্ট পুরো পরিমাণ নির্বাচন করুন", "Return all remaining")}
                           >
                             {txt("সব", "Max")}
                           </button>

@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useLanguage } from "@/context/LanguageContext";
-import { User, X, Plus, Loader2 } from "lucide-react";
+import { User, X, Plus, Loader2, AlertCircle } from "lucide-react";
 
 export interface PosAddCustomerModalProps {
   isOpen: boolean;
@@ -22,6 +22,7 @@ export interface PosAddCustomerModalProps {
     }>
   >;
   isCreatingCustomer: boolean;
+  errorMessage?: string | null;
   onCreateCustomer: (e: React.FormEvent) => void;
 }
 
@@ -35,6 +36,7 @@ export function PosAddCustomerModal({
   newCustomerForm,
   setNewCustomerForm,
   isCreatingCustomer,
+  errorMessage,
   onCreateCustomer,
 }: PosAddCustomerModalProps) {
   const { txt } = useLanguage();
@@ -42,8 +44,8 @@ export function PosAddCustomerModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-5 sm:p-6 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-5 sm:p-6 shadow-2xl max-h-[90vh] overflow-y-auto my-auto">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <User className="w-4 h-4 text-indigo-400" />
@@ -52,12 +54,21 @@ export function PosAddCustomerModal({
             </h3>
           </div>
           <button
+            type="button"
+            disabled={isCreatingCustomer}
             onClick={onClose}
-            className="text-slate-400 hover:text-white cursor-pointer"
+            className="text-slate-400 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {errorMessage && (
+          <div className="mb-3 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+        )}
 
         <form onSubmit={onCreateCustomer} className="space-y-3 text-xs">
           <div>
@@ -113,11 +124,13 @@ export function PosAddCustomerModal({
             </label>
             <input
               type="number"
+              min="0"
+              step="0.01"
               value={newCustomerForm.openingBalance}
               onChange={(e) =>
                 setNewCustomerForm({
                   ...newCustomerForm,
-                  openingBalance: Number(e.target.value),
+                  openingBalance: Math.max(0, Number(e.target.value) || 0),
                 })
               }
               placeholder="0"
@@ -128,8 +141,9 @@ export function PosAddCustomerModal({
           <div className="pt-2 flex justify-end gap-2">
             <button
               type="button"
+              disabled={isCreatingCustomer}
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 font-semibold text-xs transition-colors cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed font-semibold text-xs transition-colors cursor-pointer"
             >
               {txt("বাতিল", "Cancel")}
             </button>

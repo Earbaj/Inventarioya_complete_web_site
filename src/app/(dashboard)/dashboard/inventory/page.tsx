@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { AlertCircle, X } from "lucide-react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { InventoryService, AuthService } from "@/lib/api/client";
 import { ProductItem } from "@/types";
@@ -21,6 +22,21 @@ import { CsvImportModal } from "@/components/inventory/CsvImportModal";
 export default function InventoryPage() {
   const { txt } = useLanguage();
 
+  // ইউজার ও রোল পারমিশন স্টেট
+  const [user, setUser] = useState<any>(null);
+
+  useEffect(() => {
+    setUser(AuthService.getCurrentUser());
+  }, []);
+
+  const userRole = (user?.role || "").toLowerCase();
+  const isManager = userRole === "manager";
+  const canViewBuyPrice =
+    !isManager && (userRole === "admin" || user?.permissions?.canViewBuyPrice === true);
+  const canExportExcel = userRole === "admin" || user?.permissions?.canExportExcel !== false;
+  const canEditProducts = userRole === "admin" || user?.permissions?.canEditProducts !== false;
+  const canDeleteProducts = userRole === "admin" || user?.permissions?.canDeleteProducts !== false;
+
   // কাস্টম ইনভেন্টরি ডাটা হুক
   const {
     products,
@@ -40,9 +56,11 @@ export default function InventoryPage() {
     totalStockCount,
     lowStockProducts,
     loading,
+    error: loadError,
+    setError: setLoadError,
     loadData,
     handleExportCsv,
-  } = useInventoryData();
+  } = useInventoryData({ canViewBuyPrice });
 
   // মোডাল ও ফর্ম স্টেট
   const [showAddModal, setShowAddModal] = useState(false);
@@ -52,6 +70,7 @@ export default function InventoryPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isSubmittingRef = useRef(false);
   const editingOriginalStockRef = useRef<number | undefined>(undefined);
+  const importTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   // নতুন পণ্য ফর্ম স্টেট
@@ -69,21 +88,15 @@ export default function InventoryPage() {
   // CSV ইমপোর্ট ফাইল স্টেট
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [importStatus, setImportStatus] = useState<string>("");
-
-  // ইউজার ও রোল পারমিশন স্টেট
-  const [user, setUser] = useState<any>(null);
+  const [importIsError, setImportIsError] = useState<boolean>(false);
 
   useEffect(() => {
-    setUser(AuthService.getCurrentUser());
+    return () => {
+      if (importTimerRef.current) {
+        clearTimeout(importTimerRef.current);
+      }
+    };
   }, []);
-
-  const userRole = (user?.role || "").toLowerCase();
-  const isManager = userRole === "manager";
-  const canViewBuyPrice =
-    !isManager && (userRole === "admin" || user?.permissions?.canViewBuyPrice === true);
-  const canExportExcel = userRole === "admin" || user?.permissions?.canExportExcel !== false;
-  const canEditProducts = userRole === "admin" || user?.permissions?.canEditProducts !== false;
-  const canDeleteProducts = userRole === "admin" || user?.permissions?.canDeleteProducts !== false;
 
   // নতুন পণ্য তৈরি হ্যান্ডলার
   const handleAddProduct = async (e: React.FormEvent) => {
@@ -94,7 +107,7 @@ export default function InventoryPage() {
     setActionError(null);
     try {
       const created = await InventoryService.createProduct(newProduct);
-      setProducts([created, ...products]);
+      setProducts((prev) => [created, ...prev]);
       setShowAddModal(false);
       setNewProduct({
         name: "",
@@ -164,20 +177,25 @@ export default function InventoryPage() {
 
     isSubmittingRef.current = true;
     setIsSubmitting(true);
+    setImportIsError(false);
     setImportStatus("Importing CSV inventory records...");
     try {
       const formData = new FormData();
       formData.append("file", selectedFile);
       const res = await InventoryService.importCsv(formData);
+      setImportIsError(false);
       setImportStatus(res.message);
-      setTimeout(() => {
+      if (importTimerRef.current) clearTimeout(importTimerRef.current);
+      importTimerRef.current = setTimeout(() => {
         setShowImportModal(false);
         setSelectedFile(null);
         setImportStatus("");
+        setImportIsError(false);
         loadData();
       }, 1200);
     } catch (err: any) {
       console.error("CSV import error", err);
+      setImportIsError(true);
       setImportStatus(err?.message || "Failed to process CSV file.");
     } finally {
       isSubmittingRef.current = false;
@@ -195,13 +213,28 @@ export default function InventoryPage() {
       />
 
       <main className="p-4 sm:p-6 space-y-6 max-w-7xl">
+        {loadError && (
+          <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-medium flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{loadError}</span>
+            </div>
+            <button
+              onClick={() => setLoadError(null)}
+              className="p-0.5 hover:text-rose-300 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* ১. ওভারভিউ কেপিআই কার্ডস */}
         <InventoryMetricsCards
           loading={loading}
           totalProductsCount={products.length}
           totalStockUnits={totalStockCount}
           lowStockCount={lowStockProducts.length}
-          activeCategoriesCount={categories.length || 3}
+          activeCategoriesCount={categories.length}
         />
 
         {/* ২. ফিল্টার ও অ্যাকশন টুলবার */}
@@ -212,10 +245,19 @@ export default function InventoryPage() {
           setSelectedCat={setSelectedCat}
           categories={categories}
           canExportExcel={canExportExcel}
+          canEditProducts={canEditProducts}
           loading={loading}
-          onOpenImportModal={() => setShowImportModal(true)}
+          onOpenImportModal={() => {
+            setSelectedFile(null);
+            setImportStatus("");
+            setImportIsError(false);
+            setShowImportModal(true);
+          }}
           onExportCsv={handleExportCsv}
-          onOpenAddModal={() => setShowAddModal(true)}
+          onOpenAddModal={() => {
+            setActionError(null);
+            setShowAddModal(true);
+          }}
           onRefresh={loadData}
           onPageReset={() => setCurrentPage(1)}
         />
@@ -262,7 +304,10 @@ export default function InventoryPage() {
         canViewBuyPrice={canViewBuyPrice}
         isSubmitting={isSubmitting}
         actionError={actionError}
-        onClose={() => setShowAddModal(false)}
+        onClose={() => {
+          setShowAddModal(false);
+          setActionError(null);
+        }}
         onSubmit={handleAddProduct}
       />
 
@@ -302,10 +347,19 @@ export default function InventoryPage() {
       {/* বাল্ক CSV ইমপোর্ট মোডাল */}
       <CsvImportModal
         isOpen={showImportModal}
-        onClose={() => setShowImportModal(false)}
+        onClose={() => {
+          if (isSubmitting) return;
+          setShowImportModal(false);
+          setSelectedFile(null);
+          setImportStatus("");
+          setImportIsError(false);
+        }}
         selectedFile={selectedFile}
         setSelectedFile={setSelectedFile}
         importStatus={importStatus}
+        importIsError={importIsError}
+        setImportStatus={setImportStatus}
+        setImportIsError={setImportIsError}
         canViewBuyPrice={canViewBuyPrice}
         isSubmitting={isSubmitting}
         onImportCsv={handleImportCsv}

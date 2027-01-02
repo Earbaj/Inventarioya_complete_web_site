@@ -1314,9 +1314,15 @@ export default function SuppliersPage() {
                     onChange={(e) => setNewPO({ ...newPO, status: e.target.value })}
                     className="w-full dark:bg-slate-950 bg-slate-50 border dark:border-slate-800 border-slate-300 rounded-xl px-3 py-2 dark:text-white text-slate-900 focus:outline-none focus:border-indigo-500"
                   >
-                    <option value="received">{txt("গৃহীত (ইনভেন্টরিতে স্টক যুক্ত হবে)", "Received (Adds Stock to Inventory)")}</option>
-                    <option value="pending">{txt("অপেক্ষমাণ (ডেলিভারি বাকি)", "Pending (Awaiting Delivery)")}</option>
+                    <option value="received">{txt("গৃহীত (স্টকে যুক্ত হবে)", "Received (Restocks Inventory)")}</option>
+                    <option value="pending">{txt("অপেক্ষমাণ (তৈরির সাথে সাথে স্টক আপডেট হয়)", "Pending (Stock still updated immediately)")}</option>
                   </select>
+                  <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1">
+                    {txt(
+                      "দ্রষ্টব্য: অর্ডার সংরক্ষণ করলে ইনভেন্টরি স্টক ও ক্রয়মূল্য সাথে সাথে আপডেট হবে।",
+                      "Note: Creating a PO immediately increments inventory stock and updates buy price."
+                    )}
+                  </p>
                 </div>
 
                 <div>
@@ -1451,9 +1457,10 @@ export default function SuppliersPage() {
               </div>
 
               <div>
-                <label className="block dark:text-slate-300 text-slate-700 font-medium mb-1">{txt("যোগাযোগের ব্যক্তির নাম", "Contact Person Name")}</label>
+                <label className="block dark:text-slate-300 text-slate-700 font-medium mb-1">{txt("যোগাযোগের ব্যক্তির নাম *", "Contact Person Name *")}</label>
                 <input
                   type="text"
+                  required
                   value={newSup.name}
                   onChange={(e) => setNewSup({ ...newSup, name: e.target.value })}
                   placeholder={txt("উদা: হাবিবুর রহমান", "e.g. Habib Rahman")}
